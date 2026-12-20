@@ -1,0 +1,5 @@
+web/node_modules/
+cmd/stmini/web/dist/
+cmd/stmini/data/
+/stmini
+/dist/
