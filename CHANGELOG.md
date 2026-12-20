@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.3 (2026-12-21)
+
+- QUIC carrier (08) is now obfuscated with a Salamander-style layer: every packet is salt(8) + packet XOR BLAKE2b-256(key, salt), key derived from the node's join token. Measured on a real Iran -> UK path: QUIC-looking packets 0/5 on every port, obfuscated packets 15/15, plain UDP ~100%. Both servers must run v0.1.3 for QUIC to connect.
+- Forwarded UDP uses only the QUIC carrier (real UDP). The Noise and RAW fallbacks for UDP are removed, so blocked UDP between the servers shows up as failing UDP instead of silently riding TCP.
+
 ## v0.1.2 (2026-12-21)
 
 - Fix: Hysteria2 and other QUIC-based inbounds (TUIC, QUIC transports) did not work through STmini. Three causes:

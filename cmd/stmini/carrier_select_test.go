@@ -124,13 +124,30 @@ func TestUDPPrefersQUICRegardlessOfPin(t *testing.T) {
 		t.Fatalf("UDP should use QUIC, got %d", m.ID)
 	}
 	recordProbeHealth("node-x", 8, false, 0)
-	if m, _ := udpMethodFor(p, "2083"); m.ID != 10 {
-		t.Fatalf("UDP should fall back to Noise when QUIC fails, got %d", m.ID)
+	if m, _ := udpMethodFor(p, "2083"); m.ID != 8 {
+		t.Fatalf("UDP must stay on QUIC (no TCP fallback), got %d", m.ID)
 	}
 }
 
 func TestQUICFragmentationOn(t *testing.T) {
 	if !quicAllowDatagramFragmentation.Load() {
 		t.Fatal("datagram fragmentation must be on for full-size UDP")
+	}
+}
+
+func TestQUICObfsRoundTripHidesHeader(t *testing.T) {
+	key := quicObfsKey([]byte("token-derived-key"))
+	pkt := make([]byte, 1250)
+	pkt[0], pkt[1], pkt[2], pkt[3], pkt[4] = 0xc3, 0, 0, 0, 1
+	salt := []byte{1, 2, 3, 4, 5, 6, 7, 8}
+	enc := make([]byte, len(pkt))
+	quicObfsXOR(key, salt, enc, pkt)
+	if enc[0] == 0xc3 && enc[4] == 1 {
+		t.Fatal("QUIC header still visible")
+	}
+	dec := make([]byte, len(pkt))
+	quicObfsXOR(key, salt, dec, enc)
+	if string(dec) != string(pkt) {
+		t.Fatal("round trip failed")
 	}
 }

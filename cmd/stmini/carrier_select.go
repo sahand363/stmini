@@ -681,32 +681,15 @@ func handleWarmCount(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "node not found", http.StatusNotFound)
 }
 
-// udpMethodFor picks the one method that carries UDP for port. QUIC (08)
-// keeps a real per-client session (same source port both ways, any number of
-// replies, datagrams up to 8 KB), which QUIC-based inbounds such as Hysteria2
-// need; Noise (10) and RAW (24) only relay one reply per datagram, so they are
-// used only when QUIC is disabled or failing. Port pins do not change this.
+// udpMethodFor returns the method that carries UDP for port. Only the QUIC
+// carrier (08) is used: it is real UDP end to end (obfuscated so DPI does not
+// see QUIC) and keeps a proper per-client session, which QUIC-based inbounds
+// such as Hysteria2 need. There is deliberately no TCP fallback: when UDP is
+// blocked between the servers, forwarded UDP fails visibly instead of
+// silently riding TCP. Port pins do not change this.
 func udpMethodFor(p ServerPeer, port string) (TunnelConfig, bool) {
-	byID := map[int]TunnelConfig{}
 	for _, t := range usableTunnels(p) {
-		if (t.ID == 8 || t.ID == 10 || t.ID == 24) && tunnelCarriesPort(t, port) {
-			byID[t.ID] = t
-		}
-	}
-	order := []int{8, 10, 24}
-	healthMu.Lock()
-	for _, id := range order {
-		if t, ok := byID[id]; ok {
-			h := healthTable[p.ID][id]
-			if h == nil || !h.Known || h.Healthy {
-				healthMu.Unlock()
-				return t, true
-			}
-		}
-	}
-	healthMu.Unlock()
-	for _, id := range order {
-		if t, ok := byID[id]; ok {
+		if t.ID == 8 && tunnelCarriesPort(t, port) {
 			return t, true
 		}
 	}

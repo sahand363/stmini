@@ -229,6 +229,7 @@ type quicSharedPortListener struct {
 	udpConn     *net.UDPConn
 	transport   *quic.Transport
 	listener    *quic.Listener
+	obfs        *quicObfsConn
 	peers       map[string]*quicPeerRegistration
 	activeConns map[*quic.Conn]struct{}
 	closed      bool
@@ -374,7 +375,8 @@ func registerQUICPeerListener(peer ServerPeer, tc TunnelConfig) error {
 		}
 		configureUDPSocketBuffers(udpConn)
 
-		tr := &quic.Transport{Conn: udpConn}
+		obfs := newQUICObfsConn(udpConn)
+		tr := &quic.Transport{Conn: obfs}
 		tlsCfg := buildQUICServerTLSConfig()
 		quicCfg := buildQUICConfig(tc)
 
@@ -388,6 +390,7 @@ func registerQUICPeerListener(peer ServerPeer, tc TunnelConfig) error {
 		spl = &quicSharedPortListener{
 			port:        tc.ListenPort,
 			udpConn:     udpConn,
+			obfs:        obfs,
 			transport:   tr,
 			listener:    ln,
 			peers:       make(map[string]*quicPeerRegistration),
@@ -400,6 +403,9 @@ func registerQUICPeerListener(peer ServerPeer, tc TunnelConfig) error {
 	spl.mu.Lock()
 	if oldReg, ok := spl.peers[peer.ID]; ok && oldReg.ExitUDPMux != nil {
 		oldReg.ExitUDPMux.closeAll()
+	}
+	if len(authKey) > 0 {
+		spl.obfs.setKey(peer.ID, quicObfsKey(authKey))
 	}
 	spl.peers[peer.ID] = &quicPeerRegistration{
 		Peer:       peer,
@@ -424,6 +430,9 @@ func removePeerFromSharedListenerLocked(peerID string, port int) {
 			reg.ExitUDPMux.closeAll()
 		}
 		delete(spl.peers, peerID)
+	}
+	if spl.obfs != nil {
+		spl.obfs.removeKey(peerID)
 	}
 	remaining := len(spl.peers)
 	spl.mu.Unlock()
@@ -688,7 +697,17 @@ func getOrDialQUICConnection(
 	}
 	configureUDPSocketBuffers(udpConn)
 
-	tr := &quic.Transport{Conn: udpConn}
+	stateMu.RLock()
+	obfsCfg := appCfg
+	stateMu.RUnlock()
+	authKey, err := derivePeerAuthKey(obfsCfg, peer)
+	if err != nil || len(authKey) == 0 {
+		_ = udpConn.Close()
+		return nil, nil, errors.New("quic obfuscation key unavailable")
+	}
+	obfs := newQUICObfsConn(udpConn)
+	obfs.setKey(peer.ID, quicObfsKey(authKey))
+	tr := &quic.Transport{Conn: obfs}
 	tlsCfg := buildQUICClientTLSConfig(peer, tc)
 	quicCfg := buildQUICConfig(tc)
 
