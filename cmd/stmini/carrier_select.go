@@ -484,6 +484,9 @@ func carrierMonitor(peerID string) {
 		if !peer.Running || peer.IP == "" {
 			continue
 		}
+		if udpCarrierStale(peer) {
+			go syncServerListeners(peer)
+		}
 		warm := warmSetOf(peer)
 		now := time.Now()
 		var due []TunnelConfig
@@ -644,8 +647,6 @@ func handlePortMode(w http.ResponseWriter, r *http.Request) {
 			srv.PortModes[k] = PortMode{Mode: req.Mode, Method: req.Method}
 		}
 		_ = saveConfig(configPath(), appCfg)
-		peer := *srv
-		go syncServerListeners(peer) // UDP follows the pinned method
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true}`))
 		return
@@ -680,23 +681,21 @@ func handleWarmCount(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "node not found", http.StatusNotFound)
 }
 
-// udpMethodFor picks the one UDP-capable method that carries UDP for port:
-// a pinned UDP-capable method, else the healthiest of 08, 24, 10.
+// udpMethodFor picks the one method that carries UDP for port. QUIC (08)
+// keeps a real per-client session (same source port both ways, any number of
+// replies, datagrams up to 8 KB), which QUIC-based inbounds such as Hysteria2
+// need; Noise (10) and RAW (24) only relay one reply per datagram, so they are
+// used only when QUIC is disabled or failing. Port pins do not change this.
 func udpMethodFor(p ServerPeer, port string) (TunnelConfig, bool) {
-	udpCapable := map[int]bool{8: true, 24: true, 10: true}
 	byID := map[int]TunnelConfig{}
 	for _, t := range usableTunnels(p) {
-		if udpCapable[t.ID] && tunnelCarriesPort(t, port) {
+		if (t.ID == 8 || t.ID == 10 || t.ID == 24) && tunnelCarriesPort(t, port) {
 			byID[t.ID] = t
 		}
 	}
-	if pm, ok := p.PortModes[port]; ok && pm.Mode != "auto" {
-		if t, ok := byID[pm.Method]; ok {
-			return t, true
-		}
-	}
+	order := []int{8, 10, 24}
 	healthMu.Lock()
-	for _, id := range []int{8, 24, 10} {
+	for _, id := range order {
 		if t, ok := byID[id]; ok {
 			h := healthTable[p.ID][id]
 			if h == nil || !h.Known || h.Healthy {
@@ -706,12 +705,41 @@ func udpMethodFor(p ServerPeer, port string) (TunnelConfig, bool) {
 		}
 	}
 	healthMu.Unlock()
-	for _, id := range []int{8, 24, 10} {
+	for _, id := range order {
 		if t, ok := byID[id]; ok {
 			return t, true
 		}
 	}
 	return TunnelConfig{}, false
+}
+
+var (
+	boundUDPMu     sync.Mutex
+	boundUDPMethod = map[string]int{} // "peer|port" -> method carrying its UDP
+)
+
+func setBoundUDPMethod(peerID, port string, id int) {
+	boundUDPMu.Lock()
+	boundUDPMethod[peerID+"|"+port] = id
+	boundUDPMu.Unlock()
+}
+
+// udpCarrierStale reports whether some port's UDP should move to another
+// method (for example QUIC went down, or came back).
+func udpCarrierStale(p ServerPeer) bool {
+	boundUDPMu.Lock()
+	defer boundUDPMu.Unlock()
+	for _, port := range nodePorts(p) {
+		k := strconv.Itoa(port)
+		want, ok := udpMethodFor(p, k)
+		if !ok {
+			continue
+		}
+		if cur, bound := boundUDPMethod[p.ID+"|"+k]; bound && cur != want.ID {
+			return true
+		}
+	}
+	return false
 }
 
 func startUDPEntry(peer ServerPeer, tc TunnelConfig, port string) net.PacketConn {

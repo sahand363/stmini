@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.2 (2026-12-21)
+
+- Fix: Hysteria2 and other QUIC-based inbounds (TUIC, QUIC transports) did not work through STmini. Three causes:
+  - UDP datagrams larger than one QUIC DATAGRAM frame (about 1150 bytes) were dropped; QUIC-based protocols send 1200-1450 byte packets. Datagram fragmentation is now always on (up to 8 KB per datagram).
+  - Replies on the shared QUIC data connection went to the last-used port's session table, so several UDP ports, or a listener resync, mixed up or lost replies. Session IDs are now unique across all ports and replies are routed by ID.
+  - UDP could land on RAW or Noise, which relay only one reply per datagram from a new source port. UDP now always uses QUIC, and moves to Noise, then RAW, only while QUIC is failing (and back when it recovers). Port pins no longer change the UDP carrier.
+- Changing a port's mode no longer rebinds the node's listeners.
+
 ## v0.1.1 (2026-12-21)
 
 Carrier selection

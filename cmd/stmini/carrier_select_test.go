@@ -114,3 +114,23 @@ func TestAutoSpreadsOverNearBest(t *testing.T) {
 		t.Fatalf("expected spread over WSS and QUIC only, got %v", seen)
 	}
 }
+
+func TestUDPPrefersQUICRegardlessOfPin(t *testing.T) {
+	forgetPeerHealth("node-x")
+	defer forgetPeerHealth("node-x")
+	p := testNode()
+	p.PortModes = map[string]PortMode{"2083": {Mode: "pin", Method: 10}}
+	if m, ok := udpMethodFor(p, "2083"); !ok || m.ID != 8 {
+		t.Fatalf("UDP should use QUIC, got %d", m.ID)
+	}
+	recordProbeHealth("node-x", 8, false, 0)
+	if m, _ := udpMethodFor(p, "2083"); m.ID != 10 {
+		t.Fatalf("UDP should fall back to Noise when QUIC fails, got %d", m.ID)
+	}
+}
+
+func TestQUICFragmentationOn(t *testing.T) {
+	if !quicAllowDatagramFragmentation.Load() {
+		t.Fatal("datagram fragmentation must be on for full-size UDP")
+	}
+}

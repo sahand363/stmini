@@ -453,6 +453,7 @@ func syncServerListenersLocked(peer ServerPeer) {
 				if ut, ok := udpMethodFor(peer, fp); ok {
 					if pc := startUDPEntry(peer, ut, fp); pc != nil {
 						boundUDP = append(boundUDP, pc)
+						setBoundUDPMethod(peer.ID, fp, ut.ID)
 					}
 				}
 			}

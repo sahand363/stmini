@@ -719,6 +719,12 @@ func getOrDialQUICConnection(
 				if rErr != nil {
 					return
 				}
+				if len(dgram) >= 5 {
+					if v, ok := quicEntrySessions.Load(binary.BigEndian.Uint32(dgram[1:5])); ok {
+						v.(*quicUDPEntrySessionManager).handleInboundReplyDatagram(dgram)
+						continue
+					}
+				}
 				if mux := clientWrapper.entryUDPMux.Load(); mux != nil {
 					mux.handleInboundReplyDatagram(dgram)
 				}
@@ -1357,6 +1363,11 @@ func encodeQUICRawDatagram(sessionID uint32, targetPort uint16, payload []byte) 
 
 var nextQUICFragID atomic.Uint32
 
+// STmini: forwarded UDP (Hysteria2, TUIC, WireGuard, QUIC inbounds) sends
+// full-size datagrams of 1200-1450 bytes, larger than one QUIC DATAGRAM frame
+// can hold, so fragmentation is always on.
+func init() { quicAllowDatagramFragmentation.Store(true) }
+
 func sendQUICUDPDatagram(conn *quic.Conn, maxPayloadHint *atomic.Int64, sessionID uint32, targetPort uint16, payload []byte) error {
 	if len(payload) == 0 {
 		return nil
@@ -1461,6 +1472,15 @@ func newQUICUDPEntrySessionManager(peer ServerPeer, tc TunnelConfig) *quicUDPEnt
 	return mgr
 }
 
+// quicEntrySessions maps every entry-side UDP session ID (unique across all
+// ports and managers) to its manager, so replies on the shared data
+// connection reach the right port even when several ports carry UDP or a
+// manager was replaced by a listener resync.
+var (
+	quicEntrySessions sync.Map // uint32 -> *quicUDPEntrySessionManager
+	quicEntryNextSID  atomic.Uint32
+)
+
 func (m *quicUDPEntrySessionManager) janitorLoop() {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
@@ -1476,6 +1496,7 @@ func (m *quicUDPEntrySessionManager) janitorLoop() {
 				if sess.lastActivity.Load() < cutoff {
 					delete(m.byAddr, addrKey)
 					delete(m.bySessionID, sess.sessionID)
+					quicEntrySessions.Delete(sess.sessionID)
 				}
 			}
 			m.mu.Unlock()
@@ -1489,6 +1510,9 @@ func (m *quicUDPEntrySessionManager) closeAll() {
 	}
 	close(m.stopCh)
 	m.mu.Lock()
+	for sid := range m.bySessionID {
+		quicEntrySessions.Delete(sid)
+	}
 	m.byAddr = make(map[string]*quicUDPEntrySession)
 	m.bySessionID = make(map[uint32]*quicUDPEntrySession)
 	m.mu.Unlock()
@@ -1523,14 +1547,15 @@ func (m *quicUDPEntrySessionManager) getOrCreateSession(
 
 	var sid uint32
 	for {
-		sid = m.nextID.Add(1)
+		sid = quicEntryNextSID.Add(1)
 		if sid == 0 {
 			continue
 		}
-		if _, exists := m.bySessionID[sid]; !exists {
+		if _, exists := quicEntrySessions.Load(sid); !exists {
 			break
 		}
 	}
+	quicEntrySessions.Store(sid, m)
 
 	addrCopy := &net.UDPAddr{
 		IP:   append([]byte(nil), clientAddr.IP...),
@@ -1636,6 +1661,7 @@ func (m *quicUDPEntrySessionManager) handleInboundReplyDatagram(raw []byte) {
 		if sess, ok := m.bySessionID[sessionID]; ok {
 			delete(m.byAddr, fmt.Sprintf("%s->%d", sess.clientAddr.String(), sess.targetPort))
 			delete(m.bySessionID, sessionID)
+			quicEntrySessions.Delete(sessionID)
 		}
 		m.mu.Unlock()
 		return
