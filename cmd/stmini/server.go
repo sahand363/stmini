@@ -129,10 +129,10 @@ func sampleAnalyticsTick() {
 	}
 }
 
-// STmini carrier ports: each friend (peer) gets a block of 10 starting at
+// STmini carrier ports: each node (peer) gets a block of 10 starting at
 // carrierBasePort; method i of the catalogue (index 0..4) listens on
 // carrierBasePort + slot*10 + index + 1, e.g. 24101..24105 for the first
-// friend, 24111..24115 for the second. This stays below the Linux ephemeral
+// node, 24111..24115 for the second. This stays below the Linux ephemeral
 // range (32768-60999) and away from Sahand Tunnel's 28xxx/32xxx ports.
 const (
 	carrierBasePort = 24100
@@ -171,7 +171,7 @@ func allocateNonCollidingTunnelsForNewPeer(existing []ServerPeer, peerID, remote
 	for i := range tunnels {
 		tunnels[i].ListenPort = carrierPortFor(slot, i)
 		tunnels[i].ForwardPorts = ""
-		// Every method carries the same friend ports so the automatic
+		// Every method carries the same node ports so the automatic
 		// rotation moves traffic between them.
 		tunnels[i].Enabled = true
 	}
@@ -441,22 +441,22 @@ func handleServers(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "could not generate peer secret", http.StatusInternalServerError)
 			return
 		}
-		var friendPortList []int
+		var nodePortList []int
 		if strings.TrimSpace(req.Ports) != "" {
-			ps, perr := parseFriendPorts(req.Ports)
+			ps, perr := parseNodePorts(req.Ports)
 			if perr == nil {
-				perr = validateFriendPortsLocked(peerID, ps)
+				perr = validateNodePortsLocked(peerID, ps)
 			}
 			if perr != nil {
 				stateMu.Unlock()
 				http.Error(w, perr.Error(), http.StatusConflict)
 				return
 			}
-			friendPortList = ps
+			nodePortList = ps
 		}
 		tunnels := allocateNonCollidingTunnelsForNewPeer(appCfg.Servers, peerID, ip)
 		for i := range tunnels {
-			tunnels[i].ForwardPorts = portsCSV(friendPortList)
+			tunnels[i].ForwardPorts = portsCSV(nodePortList)
 		}
 
 		peer := ServerPeer{
@@ -485,7 +485,7 @@ func handleServers(w http.ResponseWriter, r *http.Request) {
 		stateMu.Unlock()
 
 		syncServerListeners(peer)
-		// Start looking for the friend's server right away; discovery backs
+		// Start looking for the remote node right away; discovery backs
 		// off on its own until the join command has been run there.
 		startDiscoveryLoop(peer.ID)
 		w.Header().Set("Content-Type", "application/json")
@@ -776,6 +776,9 @@ func handleTunnelsUpdate(w http.ResponseWriter, r *http.Request) {
 			updated.TrafficType = srv.Tunnels[i].TrafficType
 			updated.Implemented = srv.Tunnels[i].Implemented
 			updated.LastDiscovery = prevDiscovery
+			// Forwarded ports are shared by every method and edited only
+			// through /api/v1/servers/ports.
+			updated.ForwardPorts = srv.Tunnels[i].ForwardPorts
 			detachTunnels(srv)
 			srv.Tunnels[i] = updated
 			if srv.ActiveMethodID == updated.ID {
@@ -882,9 +885,6 @@ func handleBatchPortsUpdate(w http.ResponseWriter, r *http.Request) {
 				if srv.ActiveMethodID == tid {
 					srv.ActivePort = upd.ListenPort
 				}
-			}
-			if strings.TrimSpace(upd.ForwardPorts) != "" {
-				srv.Tunnels[i].ForwardPorts = strings.TrimSpace(upd.ForwardPorts)
 			}
 		}
 	}
@@ -1101,7 +1101,7 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = io.WriteString(w, loginHTML)
+		_, _ = io.WriteString(w, renderLoginHTML(panelLang()))
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -1190,15 +1190,15 @@ func handleDashboard(w http.ResponseWriter, r *http.Request, dist fs.FS) {
 }
 
 const loginHTML = `<!DOCTYPE html>
-<html lang="en">
+<html lang="{{LANG}}" dir="{{DIR}}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiB2aWV3Qm94PSIwIDAgNTEyIDUxMiI+CiAgPGRlZnM+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImJnIiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzFlM2E4YSIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwOTBkMTYiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9Im10IiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzNiODJmNiIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMxZTI5M2IiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8cmFkaWFsR3JhZGllbnQgaWQ9Imdsb3ciIGN4PSIwLjUiIGN5PSIwLjg1IiByPSIwLjciPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNlY2ZlZmYiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIwLjQ1IiBzdG9wLWNvbG9yPSIjMjJkM2VlIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzBlNzQ5MCIvPgogICAgPC9yYWRpYWxHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIHJ4PSIxMTIiIGZpbGw9InVybCgjYmcpIi8+CiAgPHBhdGggZD0iTTQwIDQxMiBMMTc2IDIxMCBMMjE0IDI1MiBMMjgyIDEyMCBMNDcyIDQxMiBaIiBmaWxsPSJ1cmwoI210KSIvPgogIDxwYXRoIGQ9Ik0yODIgMTIwIEwzMjIgMTgyIEwzMDAgMTcyIEwyODQgMTkyIEwyNjIgMTY2IEwyNDYgMTkwIFoiIGZpbGw9IiNlMGYyZmUiLz4KICA8cGF0aCBkPSJNMTc2IDIxMCBMMTk2IDI0MCBMMTg0IDIzNiBMMTc0IDI1MCBMMTYyIDIzMCBaIiBmaWxsPSIjZTBmMmZlIiBvcGFjaXR5PSIwLjg1Ii8+CiAgPHBhdGggZD0iTTE3NiA0MTIgVjM0NiBhODAgODAgMCAwIDEgMTYwIDAgVjQxMiBaIiBmaWxsPSIjMDIwNjE3Ii8+CiAgPHBhdGggZD0iTTE5OCA0MTIgVjM1MCBhNTggNTggMCAwIDEgMTE2IDAgVjQxMiBaIiBmaWxsPSJ1cmwoI2dsb3cpIi8+CiAgPHJlY3QgeD0iNDAiIHk9IjQwOCIgd2lkdGg9IjQzMiIgaGVpZ2h0PSI4IiByeD0iNCIgZmlsbD0iIzIyZDNlZSIgb3BhY2l0eT0iMC45Ii8+Cjwvc3ZnPgo=">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiB2aWV3Qm94PSIwIDAgNTEyIDUxMiI+CiAgPGRlZnM+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImJnIiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzRjMWQ5NSIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwZDBhMTQiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9Im10IiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzhiNWNmNiIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMyMzFhMzYiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8cmFkaWFsR3JhZGllbnQgaWQ9Imdsb3ciIGN4PSIwLjUiIGN5PSIwLjg1IiByPSIwLjciPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNmYWY1ZmYiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIwLjQ1IiBzdG9wLWNvbG9yPSIjYzA4NGZjIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzZiMjFhOCIvPgogICAgPC9yYWRpYWxHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIHJ4PSIxMTIiIGZpbGw9InVybCgjYmcpIi8+CiAgPHBhdGggZD0iTTQwIDQxMiBMMTc2IDIxMCBMMjE0IDI1MiBMMjgyIDEyMCBMNDcyIDQxMiBaIiBmaWxsPSJ1cmwoI210KSIvPgogIDxwYXRoIGQ9Ik0yODIgMTIwIEwzMjIgMTgyIEwzMDAgMTcyIEwyODQgMTkyIEwyNjIgMTY2IEwyNDYgMTkwIFoiIGZpbGw9IiNlZGU5ZmUiLz4KICA8cGF0aCBkPSJNMTc2IDIxMCBMMTk2IDI0MCBMMTg0IDIzNiBMMTc0IDI1MCBMMTYyIDIzMCBaIiBmaWxsPSIjZWRlOWZlIiBvcGFjaXR5PSIwLjg1Ii8+CiAgPHBhdGggZD0iTTE3NiA0MTIgVjM0NiBhODAgODAgMCAwIDEgMTYwIDAgVjQxMiBaIiBmaWxsPSIjMDIwNjE3Ii8+CiAgPHBhdGggZD0iTTE5OCA0MTIgVjM1MCBhNTggNTggMCAwIDEgMTE2IDAgVjQxMiBaIiBmaWxsPSJ1cmwoI2dsb3cpIi8+CiAgPHJlY3QgeD0iNDAiIHk9IjQwOCIgd2lkdGg9IjQzMiIgaGVpZ2h0PSI4IiByeD0iNCIgZmlsbD0iI2MwODRmYyIgb3BhY2l0eT0iMC45Ii8+Cjwvc3ZnPgo=">
 <title>STmini - Login</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0d0a14;color:#efeaf7;font-family:Arial,sans-serif}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0d0a14;color:#efeaf7;font-family:Vazirmatn,Tahoma,Arial,sans-serif}
 .card{width:min(420px,92%);padding:34px;background:#151020;border:1px solid #2a2140;border-radius:18px}
 h1{margin:0 0 8px;font-size:25px}
 p{color:#a89cc0;margin-bottom:26px}
@@ -1210,23 +1210,43 @@ button{width:100%;margin-top:24px;padding:13px;border:0;border-radius:9px;backgr
 </head>
 <body>
 <div class="card">
-<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiB2aWV3Qm94PSIwIDAgNTEyIDUxMiI+CiAgPGRlZnM+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImJnIiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzFlM2E4YSIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwOTBkMTYiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9Im10IiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzNiODJmNiIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMxZTI5M2IiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8cmFkaWFsR3JhZGllbnQgaWQ9Imdsb3ciIGN4PSIwLjUiIGN5PSIwLjg1IiByPSIwLjciPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNlY2ZlZmYiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIwLjQ1IiBzdG9wLWNvbG9yPSIjMjJkM2VlIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzBlNzQ5MCIvPgogICAgPC9yYWRpYWxHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIHJ4PSIxMTIiIGZpbGw9InVybCgjYmcpIi8+CiAgPHBhdGggZD0iTTQwIDQxMiBMMTc2IDIxMCBMMjE0IDI1MiBMMjgyIDEyMCBMNDcyIDQxMiBaIiBmaWxsPSJ1cmwoI210KSIvPgogIDxwYXRoIGQ9Ik0yODIgMTIwIEwzMjIgMTgyIEwzMDAgMTcyIEwyODQgMTkyIEwyNjIgMTY2IEwyNDYgMTkwIFoiIGZpbGw9IiNlMGYyZmUiLz4KICA8cGF0aCBkPSJNMTc2IDIxMCBMMTk2IDI0MCBMMTg0IDIzNiBMMTc0IDI1MCBMMTYyIDIzMCBaIiBmaWxsPSIjZTBmMmZlIiBvcGFjaXR5PSIwLjg1Ii8+CiAgPHBhdGggZD0iTTE3NiA0MTIgVjM0NiBhODAgODAgMCAwIDEgMTYwIDAgVjQxMiBaIiBmaWxsPSIjMDIwNjE3Ii8+CiAgPHBhdGggZD0iTTE5OCA0MTIgVjM1MCBhNTggNTggMCAwIDEgMTE2IDAgVjQxMiBaIiBmaWxsPSJ1cmwoI2dsb3cpIi8+CiAgPHJlY3QgeD0iNDAiIHk9IjQwOCIgd2lkdGg9IjQzMiIgaGVpZ2h0PSI4IiByeD0iNCIgZmlsbD0iIzIyZDNlZSIgb3BhY2l0eT0iMC45Ii8+Cjwvc3ZnPgo=" alt="" width="64" height="64" style="display:block;margin:0 auto 12px;border-radius:14px">
+<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiB2aWV3Qm94PSIwIDAgNTEyIDUxMiI+CiAgPGRlZnM+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImJnIiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzRjMWQ5NSIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwZDBhMTQiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9Im10IiB4MT0iMCIgeTE9IjAiIHgyPSIwIiB5Mj0iMSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzhiNWNmNiIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMyMzFhMzYiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8cmFkaWFsR3JhZGllbnQgaWQ9Imdsb3ciIGN4PSIwLjUiIGN5PSIwLjg1IiByPSIwLjciPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNmYWY1ZmYiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIwLjQ1IiBzdG9wLWNvbG9yPSIjYzA4NGZjIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzZiMjFhOCIvPgogICAgPC9yYWRpYWxHcmFkaWVudD4KICA8L2RlZnM+CiAgPHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIHJ4PSIxMTIiIGZpbGw9InVybCgjYmcpIi8+CiAgPHBhdGggZD0iTTQwIDQxMiBMMTc2IDIxMCBMMjE0IDI1MiBMMjgyIDEyMCBMNDcyIDQxMiBaIiBmaWxsPSJ1cmwoI210KSIvPgogIDxwYXRoIGQ9Ik0yODIgMTIwIEwzMjIgMTgyIEwzMDAgMTcyIEwyODQgMTkyIEwyNjIgMTY2IEwyNDYgMTkwIFoiIGZpbGw9IiNlZGU5ZmUiLz4KICA8cGF0aCBkPSJNMTc2IDIxMCBMMTk2IDI0MCBMMTg0IDIzNiBMMTc0IDI1MCBMMTYyIDIzMCBaIiBmaWxsPSIjZWRlOWZlIiBvcGFjaXR5PSIwLjg1Ii8+CiAgPHBhdGggZD0iTTE3NiA0MTIgVjM0NiBhODAgODAgMCAwIDEgMTYwIDAgVjQxMiBaIiBmaWxsPSIjMDIwNjE3Ii8+CiAgPHBhdGggZD0iTTE5OCA0MTIgVjM1MCBhNTggNTggMCAwIDEgMTE2IDAgVjQxMiBaIiBmaWxsPSJ1cmwoI2dsb3cpIi8+CiAgPHJlY3QgeD0iNDAiIHk9IjQwOCIgd2lkdGg9IjQzMiIgaGVpZ2h0PSI4IiByeD0iNCIgZmlsbD0iI2MwODRmYyIgb3BhY2l0eT0iMC45Ii8+Cjwvc3ZnPgo=" alt="" width="64" height="64" style="display:block;margin:0 auto 12px;border-radius:14px">
 <h1>STmini</h1>
-<p>Sign in to your server dashboard.</p>
+<p>{{SUB}}</p>
 <form method="post" action="/login">
-<label>Username</label>
+<label>{{USER}}</label>
 <input name="username" autocomplete="username" required>
-<label>Password</label>
+<label>{{PASS}}</label>
 <input name="password" type="password" autocomplete="current-password" required>
-<button type="submit">Sign in</button>
+<button type="submit">{{BTN}}</button>
 </form>
-<div class="small">Server management</div>
+<div class="small">{{SMALL}}</div>
 </div>
 </body>
 </html>`
 
+func renderLoginHTML(lang string) string {
+	t := map[string]string{
+		"{{LANG}}": "en", "{{DIR}}": "ltr",
+		"{{SUB}}": "Sign in to your tunnel server.", "{{USER}}": "Username", "{{PASS}}": "Password",
+		"{{BTN}}": "Sign in", "{{SMALL}}": "Lightweight multi-transport tunnel",
+	}
+	if lang == "fa" {
+		t = map[string]string{
+			"{{LANG}}": "fa", "{{DIR}}": "rtl",
+			"{{SUB}}": "ورود به پنل سرور تونل", "{{USER}}": "نام کاربری", "{{PASS}}": "رمز عبور",
+			"{{BTN}}": "ورود", "{{SMALL}}": "تونل سبک چندروشی",
+		}
+	}
+	out := loginHTML
+	for k, v := range t {
+		out = strings.ReplaceAll(out, k, v)
+	}
+	return out
+}
+
 // localPortFree reports whether nothing on this server listens on port
-// (TCP and UDP). Used before handing a port to a friend or a carrier.
+// (TCP and UDP). Used before handing a port to a node or a carrier.
 func localPortFree(port int) bool {
 	if port < 1 || port > 65535 {
 		return false

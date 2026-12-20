@@ -49,6 +49,7 @@ type Config struct {
 	ListenAddr                    string       `json:"listen_addr"`
 	PanelURL                      string       `json:"panel_url,omitempty"`
 	PublicIP                      string       `json:"public_ip,omitempty"`
+	PanelLang                     string       `json:"panel_lang,omitempty"` // en | fa
 	PanelPort                     int          `json:"panel_port"`
 	AdminUsername                 string       `json:"admin_username"`
 	AdminSalt                     string       `json:"admin_salt"`
@@ -131,33 +132,35 @@ type TunnelConfig struct {
 }
 
 type ServerPeer struct {
-	ID                         string          `json:"id"`
-	Name                       string          `json:"name"`
-	IP                         string          `json:"ip"`
-	Token                      string          `json:"token"`
-	TokenRevoked               bool            `json:"token_revoked,omitempty"`
-	PeerSecret                 string          `json:"peer_secret,omitempty"`
-	MasterSigningPublicKey     string          `json:"master_signing_public_key,omitempty"`
-	MasterNoiseStaticPublicKey string          `json:"master_noise_static_public_key,omitempty"`
-	AgentSigningPublicKey      string          `json:"agent_signing_public_key,omitempty"`
-	AgentNoiseStaticPublicKey  string          `json:"agent_noise_static_public_key,omitempty"`
-	TrustedFingerprint         string          `json:"trusted_fingerprint,omitempty"`
-	ConfigVersion              int             `json:"config_version"`
-	SyncState                  string          `json:"sync_state"`
-	Status                     string          `json:"status"`
-	Running                    bool            `json:"running"`
-	ActiveMethodID             int             `json:"active_method_id"`
-	ActiveMethod               string          `json:"active_method"`
-	ActivePort                 int             `json:"active_port"`
-	ActiveSecurity             int             `json:"active_security"`
-	ActiveLatencyMS            int64           `json:"active_latency_ms"`
-	ActiveDirection            string          `json:"active_direction,omitempty"`
-	ActiveInitiator            string          `json:"active_initiator,omitempty"`
-	LastInboundAt              int64           `json:"last_inbound_at,omitempty"`
-	NextRetryAt                string          `json:"next_retry_at,omitempty"`
-	RemoteCertPin              string          `json:"remote_cert_pin,omitempty"`
-	RecentLifelines            []LifelineEvent `json:"recent_lifelines"`
-	Tunnels                    []TunnelConfig  `json:"tunnels"`
+	ID                         string              `json:"id"`
+	Name                       string              `json:"name"`
+	IP                         string              `json:"ip"`
+	Token                      string              `json:"token"`
+	TokenRevoked               bool                `json:"token_revoked,omitempty"`
+	PeerSecret                 string              `json:"peer_secret,omitempty"`
+	MasterSigningPublicKey     string              `json:"master_signing_public_key,omitempty"`
+	MasterNoiseStaticPublicKey string              `json:"master_noise_static_public_key,omitempty"`
+	AgentSigningPublicKey      string              `json:"agent_signing_public_key,omitempty"`
+	AgentNoiseStaticPublicKey  string              `json:"agent_noise_static_public_key,omitempty"`
+	TrustedFingerprint         string              `json:"trusted_fingerprint,omitempty"`
+	ConfigVersion              int                 `json:"config_version"`
+	SyncState                  string              `json:"sync_state"`
+	Status                     string              `json:"status"`
+	Running                    bool                `json:"running"`
+	ActiveMethodID             int                 `json:"active_method_id"`
+	ActiveMethod               string              `json:"active_method"`
+	ActivePort                 int                 `json:"active_port"`
+	ActiveSecurity             int                 `json:"active_security"`
+	ActiveLatencyMS            int64               `json:"active_latency_ms"`
+	ActiveDirection            string              `json:"active_direction,omitempty"`
+	ActiveInitiator            string              `json:"active_initiator,omitempty"`
+	LastInboundAt              int64               `json:"last_inbound_at,omitempty"`
+	NextRetryAt                string              `json:"next_retry_at,omitempty"`
+	RemoteCertPin              string              `json:"remote_cert_pin,omitempty"`
+	RecentLifelines            []LifelineEvent     `json:"recent_lifelines"`
+	Tunnels                    []TunnelConfig      `json:"tunnels"`
+	WarmCount                  int                 `json:"warm_count,omitempty"`
+	PortModes                  map[string]PortMode `json:"port_modes,omitempty"`
 }
 
 type TokenPayload struct {
@@ -345,6 +348,15 @@ var methodCatalogue = []MethodCatalogueItem{
 	{10, "Noise TCP Stealth", 97, "tcp+udp", true, 24103, []string{"listen_port", "forward_ports", "heartbeat_sec", "speed_limit_mbps"}},
 	{24, "SAHAND-RAW", 96, "tcp+udp", true, 24104, []string{"listen_port", "forward_ports", "raw_transport", "heartbeat_sec", "stream_limit", "speed_limit_mbps"}},
 	{28, "REALITY", 91, "tcp", true, 24105, []string{"listen_port", "forward_ports", "reality_dest", "reality_sni", "speed_limit_mbps"}},
+}
+
+func methodByID(id int) (MethodCatalogueItem, bool) {
+	for _, m := range methodCatalogue {
+		if m.ID == id {
+			return m, true
+		}
+	}
+	return MethodCatalogueItem{}, false
 }
 
 var (

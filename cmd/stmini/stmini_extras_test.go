@@ -6,13 +6,13 @@ import (
 	"testing"
 )
 
-func TestParseFriendPorts(t *testing.T) {
-	ps, err := parseFriendPorts("8443, 2083,2083 2087")
+func TestParseNodePorts(t *testing.T) {
+	ps, err := parseNodePorts("8443, 2083,2083 2087")
 	if err != nil || portsCSV(ps) != "2083,2087,8443" {
 		t.Fatalf("got %v %v", ps, err)
 	}
 	for _, bad := range []string{"80", "70000", "abc"} {
-		if _, err := parseFriendPorts(bad); err == nil {
+		if _, err := parseNodePorts(bad); err == nil {
 			t.Fatalf("%q should be rejected", bad)
 		}
 	}
@@ -31,7 +31,7 @@ func TestReservedPorts(t *testing.T) {
 	}
 }
 
-func TestCarrierPortsPerFriend(t *testing.T) {
+func TestCarrierPortsPerNode(t *testing.T) {
 	if carrierPortFor(0, 0) != 24101 || carrierPortFor(0, 4) != 24105 || carrierPortFor(1, 0) != 24111 {
 		t.Fatal("unexpected carrier layout")
 	}

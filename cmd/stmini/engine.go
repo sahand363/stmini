@@ -338,9 +338,6 @@ func syncServerListenersLocked(peer ServerPeer) {
 					if err == nil {
 						bound = append(bound, entryLn)
 						go acceptTrafficEntryLoop(entryLn, peer, tc, targetPort)
-						if udpEntry := startSahandRawUDPEntryForwarder(peer, tc, targetPort); udpEntry != nil {
-							boundUDP = append(boundUDP, udpEntry)
-						}
 					}
 				}
 			}
@@ -379,9 +376,6 @@ func syncServerListenersLocked(peer ServerPeer) {
 					if err == nil {
 						bound = append(bound, entryLn)
 						go acceptTrafficEntryLoop(entryLn, peer, tc, targetPort)
-						if udpEntry := startNoiseStealthUDPEntryForwarder(peer, tc, targetPort); udpEntry != nil {
-							boundUDP = append(boundUDP, udpEntry)
-						}
 					}
 				}
 			}
@@ -438,10 +432,27 @@ func syncServerListenersLocked(peer ServerPeer) {
 				if err == nil {
 					bound = append(bound, entryLn)
 					go acceptTrafficEntryLoop(entryLn, peer, tc, targetPort)
-					if tc.ID == 8 {
-						if udpEntry := startQUICUDPEntryForwarder(peer, tc, targetPort); udpEntry != nil {
-							boundUDP = append(boundUDP, udpEntry)
-						}
+				}
+			}
+		}
+	}
+
+	// UDP of each forwarded port: one UDP-capable carrier per port (pinned,
+	// else the healthiest of 08, 24, 10), independent of which method bound TCP.
+	if peer.IP != "" && bindEntries {
+		seen := map[string]bool{}
+		for _, t := range tunnels {
+			if !t.Enabled || !t.Implemented {
+				continue
+			}
+			for _, fp := range parsePortList(t.ForwardPorts) {
+				if seen[fp] {
+					continue
+				}
+				seen[fp] = true
+				if ut, ok := udpMethodFor(peer, fp); ok {
+					if pc := startUDPEntry(peer, ut, fp); pc != nil {
+						boundUDP = append(boundUDP, pc)
 					}
 				}
 			}
@@ -487,64 +498,17 @@ func acceptTrafficEntryLoop(ln net.Listener, peer ServerPeer, tc TunnelConfig, t
 	}
 }
 
-// entryTunnelFor picks the method that carries a new connection accepted on a
-// master entry port. Each enabled method binds its own Forwarding Ports; when
-// several enabled methods list the same port, only the first binds it, and the
-// connection is carried by the current active method if that method lists the
-// port too. This is what makes the automatic method rotation move traffic: give
-// the methods you want to fail over between the same Forwarding Port. Otherwise
-// (port not listed by the active method, no active method) the binding method
-// carries it, as before.
-func entryTunnelFor(peer ServerPeer, tc TunnelConfig, targetPort string) (ServerPeer, TunnelConfig) {
-	stateMu.RLock()
-	defer stateMu.RUnlock()
-	if appCfg.Role != "master" {
-		return peer, tc
-	}
-	for i := range appCfg.Servers {
-		srv := &appCfg.Servers[i]
-		if srv.ID != peer.ID {
-			continue
-		}
-		if srv.ActiveMethodID <= 0 || srv.ActiveMethodID == tc.ID {
-			return peer, tc
-		}
-		for j := range srv.Tunnels {
-			at := srv.Tunnels[j]
-			if at.ID != srv.ActiveMethodID {
-				continue
-			}
-			if !at.Enabled || !at.Implemented {
-				return peer, tc
-			}
-			for _, fp := range parsePortList(at.ForwardPorts) {
-				if fp == targetPort {
-					return *srv, at
-				}
-			}
-			return peer, tc
-		}
-		return peer, tc
-	}
-	return peer, tc
-}
-
 func handleTrafficEntryClient(client net.Conn, peer ServerPeer, tc TunnelConfig, targetPort string) {
 	client, done := wrapClientForAccounting(client, peer.ID, targetPort)
 	defer done()
-	peer, tc = entryTunnelFor(peer, tc, targetPort)
-	switch tc.ID {
-	case 8:
-		forwardQUICTraffic(client, peer, tc, targetPort)
-	case 10:
-		forwardNoiseStealthTraffic(client, peer, tc, targetPort)
-	case 24:
-		forwardSahandRawTraffic(client, peer, tc, targetPort)
-	case 28:
-		forwardRealityTraffic(client, peer, tc, targetPort)
-	default:
-		forwardWSSTraffic(client, peer, tc, targetPort)
+	stateMu.RLock()
+	isMaster := appCfg.Role == "master"
+	stateMu.RUnlock()
+	if isMaster {
+		carryConnection(client, peer, tc, targetPort)
+		return
 	}
+	forwardOverMethod(client, peer, tc, targetPort)
 }
 
 func recordLifelineEvent(peer *ServerPeer, mID int, mName string, port int, sec int, lat int64, dir, initiator string) {
@@ -845,6 +809,7 @@ func probeSingleMethod(peer ServerPeer, tc TunnelConfig) MethodResult {
 		res.ErrorReason = "Driver not implemented"
 	}
 	res.TestedAt = formatMasterClockSec(masterNow())
+	recordProbeHealth(peer.ID, tc.ID, res.Success, res.LatencyMS)
 	return res
 }
 
@@ -1096,6 +1061,7 @@ func peerLastInboundAt(peerID string) int64 {
 }
 
 func startDiscoveryLoop(peerID string) {
+	ensureCarrierMonitor(peerID)
 	discoveryMu.Lock()
 	if ch, ok := discoveryCancel[peerID]; ok {
 		close(ch)
@@ -1270,7 +1236,15 @@ func startDiscoveryLoop(peerID string) {
 				// The master carries the traffic (entry ports bind only there), so it
 				// always checks its active method itself; recent inbound activity from
 				// the agent does not prove the master→agent direction still works.
-				if localRole != "master" && curPeer.ActiveDirection == "inbound" && time.Now().Unix()-curPeer.LastInboundAt < 240 {
+				// The agent (remote node) does not need its own probe while the
+				// master keeps reaching it: the master's checks run every 3-5 min.
+				if localRole != "master" && time.Now().Unix()-curPeer.LastInboundAt < 420 {
+					continue
+				}
+
+				// Real traffic or the carrier monitor proved the active method
+				// alive recently: no extra probe (fewer handshakes on the wire).
+				if localRole == "master" && recentlyHealthy(peerID, curPeer.ActiveMethodID, recentOKSkipsLivenessFor) {
 					continue
 				}
 

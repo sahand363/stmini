@@ -1,3 +1,16 @@
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("./assets/fonts/Vazirmatn-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("./assets/fonts/Vazirmatn-Bold.woff2") format("woff2");
+  font-weight: 600 800;
+  font-display: swap;
+}
+
 :root {
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", sans-serif;
@@ -1539,7 +1552,7 @@ select:focus-visible {
   background: var(--accent);
   transition: width 0.4s ease;
 }
-.stm-friend {
+.stm-node {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1624,4 +1637,304 @@ select:focus-visible {
   .stm-sys-app {
     grid-column: span 2;
   }
+}
+
+/* ---------------- STmini v0.1.1 ---------------- */
+html[dir="rtl"] body,
+html[dir="rtl"] button,
+html[dir="rtl"] input,
+html[dir="rtl"] select {
+  font-family: "Vazirmatn", Tahoma, sans-serif;
+}
+html[dir="rtl"] .stm-sys-label,
+html[dir="rtl"] .stm-tr-label,
+html[dir="rtl"] .form-field label,
+html[dir="rtl"] .list-heading {
+  letter-spacing: 0;
+}
+html[dir="rtl"] .tunnel-expand svg:last-child {
+  transform: scaleX(-1);
+}
+.stm-sync {
+  color: var(--subtle);
+  font-size: 11.5px;
+}
+.stm-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.stm-carriers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1;
+}
+.stm-carrier {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.stm-carrier b {
+  font-weight: 700;
+  color: var(--text);
+}
+.stm-carrier.ok {
+  border-color: rgba(54, 201, 143, 0.35);
+  background: rgba(54, 201, 143, 0.07);
+}
+.stm-carrier.ok span {
+  color: var(--green);
+}
+.stm-carrier.bad {
+  border-color: rgba(224, 120, 120, 0.4);
+  background: rgba(224, 120, 120, 0.08);
+}
+.stm-carrier.bad span {
+  color: var(--red);
+}
+.stm-carrier.off {
+  opacity: 0.45;
+}
+.stm-carrier.warm {
+  box-shadow: inset 0 0 0 1px rgba(176, 140, 255, 0.45);
+}
+.stm-carrier.warm svg {
+  color: var(--accent);
+}
+.stm-carrier-conns {
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff !important;
+  font-size: 10.5px;
+  text-align: center;
+}
+.stm-warm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.stm-warm svg {
+  color: var(--accent);
+}
+.stm-warm select,
+.stm-port select {
+  background: var(--input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+.stm-ports {
+  align-items: stretch;
+}
+.stm-port {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--input);
+}
+html[dir="rtl"] .stm-port {
+  padding: 4px 10px 4px 6px;
+}
+.stm-port.ok .stm-port-num {
+  color: var(--green);
+}
+.stm-port.busy {
+  border-color: rgba(224, 120, 120, 0.45);
+}
+.stm-port.busy .stm-port-num {
+  color: var(--red);
+}
+.stm-port-num {
+  font-weight: 700;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.stm-port-via {
+  font-size: 11px;
+  color: var(--subtle);
+}
+.stm-mini-btn {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.stm-mini-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.stm-lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+}
+.stm-lang button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.stm-lang button.active {
+  background: var(--accent);
+  color: #fff;
+}
+.stm-tunnel-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 10px;
+}
+.stm-note {
+  flex: 1;
+  min-width: 160px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.stm-hint {
+  font-size: 12px;
+  color: var(--subtle);
+  margin: 10px 0 0;
+}
+.stm-node-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.stm-traffic-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.stm-traffic-head h3,
+.stm-subhead {
+  margin: 0;
+  font-size: 15px;
+}
+.stm-subhead {
+  margin: 22px 0 10px;
+}
+.stm-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 220px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.stm-chart-col {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.stm-chart-bars {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+}
+.stm-chart-bars span {
+  flex: 1;
+  max-width: 14px;
+  min-height: 1px;
+  border-radius: 3px 3px 0 0;
+}
+.stm-chart-bars .rx,
+.stm-legend .rx {
+  background: var(--accent);
+}
+.stm-chart-bars .tx,
+.stm-legend .tx {
+  background: var(--green);
+}
+.stm-chart-date {
+  font-size: 10px;
+  color: var(--subtle);
+  margin-top: 4px;
+  white-space: nowrap;
+}
+.stm-legend {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.stm-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  vertical-align: middle;
+}
+.stm-node-table {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.stm-node-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+html[dir="rtl"] .stm-sys-label,
+html[dir="rtl"] .stm-tr-label,
+html[dir="rtl"] .form-field label,
+html[dir="rtl"] .list-heading,
+html[dir="rtl"] .server-state,
+html[dir="rtl"] .stm-sys-sub,
+html[dir="rtl"] .stm-sync {
+  font-size: 12.5px;
+}
+html[dir="rtl"] .stm-sys-label,
+html[dir="rtl"] .stm-tr-label {
+  font-weight: 700;
 }

@@ -28,7 +28,7 @@ const (
 	wsGUID         = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 )
 
-var AppVersion = "0.1.0"
+var AppVersion = "0.1.1"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -76,7 +76,7 @@ func runInit(args []string) error {
 	listen := fs.String("listen", "", "application listen address")
 	panelPort := fs.Int("panel-port", 0, "panel port")
 	panelURL := fs.String("panel-url", "", "optional public HTTPS panel URL")
-	publicIP := fs.String("public-ip", "", "public IP or host of this server (used in the friend join command)")
+	publicIP := fs.String("public-ip", "", "public IP or host of this server (used in the node install command)")
 	adminUser := fs.String("admin-user", "", "administrator username")
 	passwordStdin := fs.Bool("admin-password-stdin", false, "read password from stdin")
 

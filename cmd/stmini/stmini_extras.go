@@ -1,14 +1,14 @@
 package main
 
 // STmini additions on top of the Sahand Tunnel engine:
-//   - friend ports: one port list per friend (peer), carried by all five
+//   - node ports: one port list per node (peer), carried by all five
 //     methods so the automatic rotation moves its traffic;
 //   - port checks: every port is checked before it is handed out, and the
 //     panel shows whether each port is really bound;
-//   - traffic accounting per friend and per port (upload/download, today,
+//   - traffic accounting per node and per port (upload/download, today,
 //     this month, total, live speed);
 //   - system stats (server CPU/RAM and STmini's own usage);
-//   - the one-line join command for the friend's server and `stmini join`.
+//   - the one-line join command for the remote node and `stmini join`.
 
 import (
 	"bufio"
@@ -32,10 +32,10 @@ import (
 const installScriptURL = "https://raw.githubusercontent.com/sahand363/stmini/main/install.sh"
 
 // ---------------------------------------------------------------------------
-// Friend ports
+// Node ports
 // ---------------------------------------------------------------------------
 
-// reservedPorts are never handed to a friend: STmini's own carrier block and
+// reservedPorts are never handed to a node: STmini's own carrier block and
 // Sahand Tunnel's default ranges (it may run on the same server).
 func isReservedPort(p int) bool {
 	switch {
@@ -49,8 +49,8 @@ func isReservedPort(p int) bool {
 	return false
 }
 
-// parseFriendPorts turns "2083, 2087,8443" into a sorted, de-duplicated list.
-func parseFriendPorts(csv string) ([]int, error) {
+// parseNodePorts turns "2083, 2087,8443" into a sorted, de-duplicated list.
+func parseNodePorts(csv string) ([]int, error) {
 	seen := map[int]bool{}
 	var out []int
 	for _, part := range strings.FieldsFunc(csv, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == ';' }) {
@@ -64,7 +64,7 @@ func parseFriendPorts(csv string) ([]int, error) {
 		}
 	}
 	if len(out) > 64 {
-		return nil, errors.New("at most 64 ports per friend")
+		return nil, errors.New("at most 64 ports per node")
 	}
 	sort.Ints(out)
 	return out, nil
@@ -78,23 +78,23 @@ func portsCSV(ports []int) string {
 	return strings.Join(s, ",")
 }
 
-// friendPorts returns the ports a peer currently carries (method 01's list;
+// nodePorts returns the ports a peer currently carries (method 01's list;
 // every method carries the same list).
-func friendPorts(srv ServerPeer) []int {
+func nodePorts(srv ServerPeer) []int {
 	for _, t := range srv.Tunnels {
 		if t.ID == methodCatalogue[0].ID {
-			ps, _ := parseFriendPorts(t.ForwardPorts)
+			ps, _ := parseNodePorts(t.ForwardPorts)
 			return ps
 		}
 	}
 	return nil
 }
 
-// validateFriendPortsLocked checks ports for peerID against every other
-// friend, the carrier ports, Sahand Tunnel's ranges and the live socket table.
+// validateNodePortsLocked checks ports for peerID against every other
+// node, the carrier ports, Sahand Tunnel's ranges and the live socket table.
 // Ports the peer already owns are accepted even though STmini itself holds them.
 // Caller holds stateMu.
-func validateFriendPortsLocked(peerID string, ports []int) error {
+func validateNodePortsLocked(peerID string, ports []int) error {
 	own := map[int]bool{}
 	others := map[int]string{}
 	carriers := map[int]bool{}
@@ -102,7 +102,7 @@ func validateFriendPortsLocked(peerID string, ports []int) error {
 		for _, t := range srv.Tunnels {
 			carriers[t.ListenPort] = true
 		}
-		for _, p := range friendPorts(srv) {
+		for _, p := range nodePorts(srv) {
 			if srv.ID == peerID {
 				own[p] = true
 			} else {
@@ -129,13 +129,22 @@ func validateFriendPortsLocked(peerID string, ports []int) error {
 	return nil
 }
 
-// applyFriendPortsLocked writes the list to all methods of the peer and bumps
+// applyNodePortsLocked writes the list to all methods of the peer and bumps
 // the config version so the agent picks it up on the next sync.
-func applyFriendPortsLocked(srv *ServerPeer, ports []int) {
+func applyNodePortsLocked(srv *ServerPeer, ports []int) {
 	detachTunnels(srv)
 	csv := portsCSV(ports)
 	for i := range srv.Tunnels {
 		srv.Tunnels[i].ForwardPorts = csv
+	}
+	keep := map[string]bool{}
+	for _, p := range ports {
+		keep[strconv.Itoa(p)] = true
+	}
+	for k := range srv.PortModes {
+		if !keep[k] {
+			delete(srv.PortModes, k)
+		}
 	}
 	srv.ConfigVersion++
 	srv.SyncState = "pending_sync"
@@ -144,9 +153,9 @@ func applyFriendPortsLocked(srv *ServerPeer, ports []int) {
 	}
 }
 
-// pushFriendConfig sends the new config to the friend's server right away
+// pushNodeConfig sends the new config to the remote node right away
 // over the first method that answers (normally the active one).
-func pushFriendConfig(peer ServerPeer) {
+func pushNodeConfig(peer ServerPeer) {
 	order := make([]TunnelConfig, 0, len(peer.Tunnels))
 	for _, tc := range peer.Tunnels {
 		if tc.ID == peer.ActiveMethodID {
@@ -162,7 +171,7 @@ func pushFriendConfig(peer ServerPeer) {
 	}
 }
 
-func handleFriendPorts(w http.ResponseWriter, r *http.Request) {
+func handleNodePorts(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -175,7 +184,7 @@ func handleFriendPorts(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid JSON", http.StatusBadRequest)
 		return
 	}
-	ports, err := parseFriendPorts(req.Ports)
+	ports, err := parseNodePorts(req.Ports)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -198,31 +207,31 @@ func handleFriendPorts(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "server not found", http.StatusNotFound)
 		return
 	}
-	if err := validateFriendPortsLocked(req.ServerID, ports); err != nil {
+	if err := validateNodePortsLocked(req.ServerID, ports); err != nil {
 		stateMu.Unlock()
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	applyFriendPortsLocked(&appCfg.Servers[idx], ports)
+	applyNodePortsLocked(&appCfg.Servers[idx], ports)
 	peer := appCfg.Servers[idx]
 	_ = saveConfig(configPath(), appCfg)
 	stateMu.Unlock()
 
 	scheduleListenerResync(peer)
-	go pushFriendConfig(peer)
+	go pushNodeConfig(peer)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "ports": ports})
 }
 
 // handlePortCheck answers "is this port free?" for the panel before saving.
 func handlePortCheck(w http.ResponseWriter, r *http.Request) {
-	ports, err := parseFriendPorts(r.URL.Query().Get("ports"))
+	ports, err := parseNodePorts(r.URL.Query().Get("ports"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	stateMu.RLock()
-	err = validateFriendPortsLocked(r.URL.Query().Get("server_id"), ports)
+	err = validateNodePortsLocked(r.URL.Query().Get("server_id"), ports)
 	stateMu.RUnlock()
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
@@ -241,7 +250,7 @@ var (
 	portStatus   = map[string]map[string]string{} // peerID -> port -> "ok" | "busy"
 )
 
-// listenEntry binds a friend port on the master. Every method tries the same
+// listenEntry binds a node port on the master. Every method tries the same
 // ports; the first bind wins, so a later failure only counts when no method
 // managed to bind it.
 func listenEntry(peerID, port string) (net.Listener, error) {
@@ -282,7 +291,7 @@ func portStatusFor(peerID string) map[string]string {
 // ---------------------------------------------------------------------------
 
 type portCounter struct {
-	up, down atomic.Uint64 // up = client -> friend server, down = back to client
+	up, down atomic.Uint64 // up = client -> remote node, down = back to client
 }
 
 type TrafficDay struct {
@@ -358,7 +367,7 @@ func counterFor(peerID string, port int) (*portCounter, *peerTrafficState) {
 	return c, st
 }
 
-// countingConn counts bytes of one client connection on a friend port.
+// countingConn counts bytes of one client connection on a node port.
 type countingConn struct {
 	net.Conn
 	c *portCounter
@@ -387,7 +396,7 @@ func (cc *countingConn) CloseWrite() error {
 	return cc.Conn.Close()
 }
 
-// wrapClientForAccounting is called for every client accepted on a friend port.
+// wrapClientForAccounting is called for every client accepted on a node port.
 func wrapClientForAccounting(client net.Conn, peerID, port string) (net.Conn, func()) {
 	p, _ := strconv.Atoi(port)
 	c, st := counterFor(peerID, p)
@@ -703,12 +712,15 @@ func systemLoop() {
 // Dashboard API: system + traffic + port status in one call
 // ---------------------------------------------------------------------------
 
-type FriendView struct {
-	ID          string            `json:"id"`
-	Ports       []int             `json:"ports"`
-	PortStatus  map[string]string `json:"port_status"`
-	Traffic     PeerTraffic       `json:"traffic"`
-	JoinCommand string            `json:"join_command,omitempty"`
+type NodeView struct {
+	ID          string                  `json:"id"`
+	Ports       []int                   `json:"ports"`
+	PortStatus  map[string]string       `json:"port_status"`
+	Traffic     PeerTraffic             `json:"traffic"`
+	JoinCommand string                  `json:"join_command,omitempty"`
+	Methods     []MethodHealthView      `json:"methods"`
+	PortModes   map[string]PortModeView `json:"port_modes"`
+	WarmCount   int                     `json:"warm_count"`
 }
 
 func masterPublicHost(r *http.Request) string {
@@ -741,24 +753,26 @@ func handleDashboardStats(w http.ResponseWriter, r *http.Request) {
 	type peerInfo struct {
 		id, token string
 		ports     []int
+		peer      ServerPeer
 	}
 	var peers []peerInfo
 	for _, srv := range appCfg.Servers {
-		peers = append(peers, peerInfo{srv.ID, srv.Token, friendPorts(srv)})
+		peers = append(peers, peerInfo{srv.ID, srv.Token, nodePorts(srv), srv})
 	}
 	stateMu.RUnlock()
 
-	var friends []FriendView
+	var nodes []NodeView
 	for _, p := range peers {
-		fv := FriendView{ID: p.id, Ports: p.ports, PortStatus: portStatusFor(p.id), Traffic: trafficSnapshot(p.id)}
+		fv := NodeView{ID: p.id, Ports: p.ports, PortStatus: portStatusFor(p.id), Traffic: trafficSnapshot(p.id),
+			Methods: methodHealthViews(p.peer), PortModes: portModeViews(p.peer, p.ports), WarmCount: warmCountOf(p.peer)}
 		if role == "master" && p.token != "" && fp != "" {
 			fv.JoinCommand = buildJoinCommand(host, fp, p.token)
 		}
-		friends = append(friends, fv)
+		nodes = append(nodes, fv)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(map[string]any{"system": sys, "friends": friends, "version": AppVersion})
+	_ = json.NewEncoder(w).Encode(map[string]any{"system": sys, "nodes": nodes, "lang": panelLang(), "version": AppVersion})
 }
 
 func handleTrafficReset(w http.ResponseWriter, r *http.Request) {
@@ -780,9 +794,12 @@ func handleTrafficReset(w http.ResponseWriter, r *http.Request) {
 
 func registerSTminiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/stats", requireAuth(handleDashboardStats))
-	mux.HandleFunc("/api/v1/servers/ports", requireAuth(handleFriendPorts))
+	mux.HandleFunc("/api/v1/servers/ports", requireAuth(handleNodePorts))
 	mux.HandleFunc("/api/v1/ports/check", requireAuth(handlePortCheck))
 	mux.HandleFunc("/api/v1/traffic/reset", requireAuth(handleTrafficReset))
+	mux.HandleFunc("/api/v1/servers/portmode", requireAuth(handlePortMode))
+	mux.HandleFunc("/api/v1/servers/warm", requireAuth(handleWarmCount))
+	mux.HandleFunc("/api/v1/settings/lang", requireAuth(handlePanelLang))
 }
 
 func startSTminiBackground() {
@@ -793,7 +810,7 @@ func startSTminiBackground() {
 
 // ---------------------------------------------------------------------------
 // `stmini join <master-ip> <fingerprint> <token>` (run by install.sh on the
-// friend's server): pins the master key and stores the pairing; the service
+// remote node): pins the master key and stores the pairing; the service
 // then connects on its own.
 // ---------------------------------------------------------------------------
 
@@ -822,12 +839,44 @@ func runJoin(args []string) error {
 		return errors.New("STmini is not initialised on this server; run the installer")
 	}
 	if cfg.Role != "agent" {
-		return errors.New("this server is a master; join is only for the friend (agent) server")
+		return errors.New("this server is a master; join is only for the remote (agent) node")
 	}
 	peer, err := VerifyAndEstablishInitialTrust(&cfg, ip, token, fp)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Paired with master %s (peer %s). Ports: %s\n", ip, shortPeerID(peer.ID), portsCSV(friendPorts(peer)))
+	fmt.Printf("Paired with master %s (peer %s). Ports: %s\n", ip, shortPeerID(peer.ID), portsCSV(nodePorts(peer)))
 	return nil
+}
+
+// ---------------------------------------------------------------------------
+// Panel language (en default, fa); saved on the server so every browser opens
+// in the language last chosen.
+// ---------------------------------------------------------------------------
+
+func panelLang() string {
+	stateMu.RLock()
+	defer stateMu.RUnlock()
+	if appCfg.PanelLang == "fa" {
+		return "fa"
+	}
+	return "en"
+}
+
+func handlePanelLang(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		var req struct {
+			Lang string `json:"lang"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil || (req.Lang != "en" && req.Lang != "fa") {
+			http.Error(w, "lang must be en or fa", http.StatusBadRequest)
+			return
+		}
+		stateMu.Lock()
+		appCfg.PanelLang = req.Lang
+		_ = saveConfig(configPath(), appCfg)
+		stateMu.Unlock()
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"lang": panelLang()})
 }

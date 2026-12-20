@@ -4,7 +4,7 @@
 #   Iran server (master, with panel):
 #     bash <(curl -fsSL https://raw.githubusercontent.com/sahand363/stmini/main/install.sh)
 #
-#   Friend's server (agent, no panel), the command the panel gives you:
+#   Remote node (agent, no panel), the command the panel gives you:
 #     bash <(curl -fsSL https://raw.githubusercontent.com/sahand363/stmini/main/install.sh) join <master-ip> <fingerprint> <stm1.token>
 #
 #   Update the binary only (keeps everything):
@@ -173,7 +173,7 @@ if [ "$MODE" = "uninstall" ]; then
     exit 0
 fi
 
-# ---------------------------------------------------------------- join (friend's server)
+# ---------------------------------------------------------------- join (remote node)
 if [ "$MODE" = "join" ]; then
     [ "$#" -eq 4 ] || fail "Usage: install.sh join <master-ip> <fingerprint> <stm1.token>"
     MASTER="$2"; FP="$3"; TOKEN="$4"
@@ -183,10 +183,10 @@ if [ "$MODE" = "join" ]; then
 
     if [ -f "$CONFIG" ]; then
         ROLE="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("role",""))' "$CONFIG" 2>/dev/null || true)"
-        [ "$ROLE" = "agent" ] || fail "This server already runs STmini as a master. Use a different server for the friend side."
+        [ "$ROLE" = "agent" ] || fail "This server already runs STmini as a master. Use a different server for the remote node."
         log "Existing STmini agent found; re-pairing"
     else
-        log "Configuring this server as a friend (agent) server"
+        log "Configuring this server as a remote node (agent)"
         printf '%s\n' "$(random_secret)" | STMINI_CONFIG="$CONFIG" "$BIN" init \
             --role agent \
             --listen "127.0.0.1:${AGENT_PANEL_PORT}" \
@@ -271,7 +271,7 @@ echo -e "${C}║${N}   STmini installed (Iran / master)"
 echo -e "${C}╚══════════════════════════════════════════════╝${N}"
 echo
 echo -e "  Panel     ${G}http://${PUBLIC_IP}:${PANEL_PORT}${N}"
-echo -e "  Next      Friends → name, friend's IP, ports → Add Friend → Copy Command"
-echo -e "  ${D}Carrier ports 24101-24999 (TCP+UDP). Friend ports are checked before use.${N}"
+echo -e "  Next      Nodes → name, remote IP, ports → Add Node → Copy Install Command"
+echo -e "  ${D}Carrier ports 24101-24999 (TCP+UDP). Forwarded ports are checked before use.${N}"
 echo -e "  ${D}Update: stmini-update   Remove: bash <(curl -fsSL ${RAW_INSTALLER}) uninstall${N}"
 echo

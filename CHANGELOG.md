@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.1.1 (2026-12-21)
+
+Carrier selection
+- All five methods stay ready; each new connection uses the best live method (Auto), spread over the methods whose latency is close to the best one.
+- Warm methods: the best N methods of a node (default 2, setting 1-5 per node) are checked every 3-5 minutes at random intervals, only when real traffic has not already proven them alive; the others every 20-40 minutes. 1 = one method at a time.
+- Per-port mode on the master: Auto, Pin (one method only) or Pin + fallback (chosen method, then Auto).
+- A carrier that cannot be dialed is retried on the next method for the same client connection, up to 3 methods.
+- UDP of each forwarded port now works: it goes over one UDP-capable method (QUIC, RAW, Noise; a pinned one when set). In v0.1.0 UDP was not bound because WSS took the TCP port first.
+- Fewer probes: the master skips its liveness probe when traffic or the monitor proved the method alive; the remote node skips its own while the master keeps reaching it.
+- Forwarded ports can no longer be changed per method (shared by all, edited in Nodes).
+- SAHAND-RAW is fallback-only in Auto (used when no other method is healthy, or when a port is pinned to it): in its UDP fallback mode (no iptables) long transfers broke in testing.
+- A cold method that just failed is rechecked after 1-2 then 2-4 minutes instead of waiting 20-40 minutes.
+- Measured idle overhead in a two-server test (warm = 2, no user traffic): about 3 KB per minute in both directions together, roughly 130 MB a month per node.
+
+Panel
+- New, lighter panel (JS 248 KB -> 180 KB): Nodes, Transports, Traffic.
+- English (default) and Persian with right-to-left layout and the Vazirmatn font (bundled, OFL); the chosen language is saved on the server and also used on the login page.
+- "Friend" renamed to standard terms: node / remote node, forwarded ports, install command.
+- Per node: carrier health and latency, warm marker, open connections per carrier; per port: mode selector and the method the last connection used.
+- Daily traffic chart and per-node totals in the Traffic tab; light/dark theme; log out button.
+- API: `nodes` instead of `friends` in /api/v1/stats; new /api/v1/servers/portmode, /api/v1/servers/warm, /api/v1/settings/lang.
+
 ## v0.1.0 (2026-12-20)
 
 First STmini release, built from the Sahand Tunnel engine.
