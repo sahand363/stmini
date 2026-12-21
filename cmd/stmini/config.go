@@ -459,6 +459,14 @@ func configPath() string {
 	if p := os.Getenv("STMINI_CONFIG"); p != "" {
 		return p
 	}
+	// Installed servers keep the config in /etc/stmini; the SSH menu is run
+	// without STMINI_CONFIG, so fall back to it when no local config exists.
+	const installed = "/etc/stmini/config.json"
+	if _, err := os.Stat("./data/config.json"); err != nil {
+		if _, err := os.Stat(installed); err == nil {
+			return installed
+		}
+	}
 	return "./data/config.json"
 }
 

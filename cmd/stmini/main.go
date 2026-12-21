@@ -28,10 +28,15 @@ const (
 	wsGUID         = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 )
 
-var AppVersion = "0.1.4"
+var AppVersion = "0.1.5"
 
 func main() {
 	if len(os.Args) < 2 {
+		// Plain `stmini` in an SSH session opens the menu, like `sahand`.
+		if fi, err := os.Stdin.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
+			runMenu()
+			return
+		}
 		printUsage()
 		return
 	}
@@ -66,7 +71,7 @@ func printUsage() {
 	fmt.Println("  stmini init [options]")
 	fmt.Println("  stmini serve")
 	fmt.Println("  stmini join <master-ip> <fingerprint> <stm1.token>")
-	fmt.Println("  stmini menu")
+	fmt.Println("  stmini menu        (or just: stmini)")
 	fmt.Println("  stmini version")
 }
 

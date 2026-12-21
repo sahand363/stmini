@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.5 (2026-12-21)
+
+- After install (Iran master and remote node), the installer opens the SSH menu right away, like Sahand Tunnel. Set STMINI_NO_MENU=1 to skip it; updates never open it.
+- Typing `stmini` in SSH opens the menu (same as `stmini menu`); it now finds /etc/stmini/config.json on its own, so it shows the real role, panel and status instead of "not configured".
+- Menu header says STmini (it still said Sahand Tunnel). Master shows panel and node count; a remote node shows its master IP and forwarded ports. Domain & SSL is marked as not available in STmini.
+
 ## v0.1.4 (2026-12-21)
 
 - Nodes tab: each node card is split into clear sections: Usage (live speed, today, this month, total, open connections), Carriers (with the warm-methods setting), and Ports as a table (port, method, method in use now, traffic used).

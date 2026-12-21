@@ -32,8 +32,18 @@ AGENT_PANEL_PORT=24199 # agent panel listens on 127.0.0.1 only
 CARRIER_RANGE="24101:24999"
 
 MODE="${1:-master}"
+NO_MENU="${STMINI_NO_MENU:-0}"
 
 if [ -t 1 ]; then C="\033[1;35m"; G="\033[1;32m"; Y="\033[1;33m"; R="\033[1;31m"; D="\033[2m"; N="\033[0m"; else C=""; G=""; Y=""; R=""; D=""; N=""; fi
+
+# open_menu: after an install, go straight into the SSH menu (like Sahand
+# Tunnel). Skipped for updates, without a terminal, or with STMINI_NO_MENU=1.
+open_menu() {
+    if [ "$NO_MENU" != "1" ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
+        export STMINI_CONFIG="$CONFIG"
+        exec "$BIN" menu </dev/tty >/dev/tty 2>&1
+    fi
+}
 
 log() { echo -e "\n${C}==>${N} $*"; }
 fail() { echo -e "\n${R}ERROR:${N} $*" >&2; exit 1; }
@@ -209,8 +219,9 @@ if [ "$MODE" = "join" ]; then
     echo
     echo -e "  Build your inbounds (3x-ui or any panel) on the ports the master gave you."
     echo -e "  Users connect to ${G}${MASTER}:<port>${N}."
-    echo -e "  ${D}Status: systemctl status stmini   Logs: journalctl -u stmini -f${N}"
+    echo -e "  SSH menu  ${Y}stmini${N}"
     echo
+    open_menu
     exit 0
 fi
 
@@ -273,5 +284,6 @@ echo
 echo -e "  Panel     ${G}http://${PUBLIC_IP}:${PANEL_PORT}${N}"
 echo -e "  Next      Nodes → name, remote IP, ports → Add Node → Copy Install Command"
 echo -e "  ${D}Carrier ports 24101-24999 (TCP+UDP). Forwarded ports are checked before use.${N}"
-echo -e "  ${D}Update: stmini-update   Remove: bash <(curl -fsSL ${RAW_INSTALLER}) uninstall${N}"
+echo -e "  SSH menu  ${Y}stmini${N}   ${D}(update, restart, logs, uninstall)${N}"
 echo
+open_menu

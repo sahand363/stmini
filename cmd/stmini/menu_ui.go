@@ -76,6 +76,9 @@ type menuInfo struct {
 	panelURL  string // configured HTTPS URL (domain), if any
 	panelPort int
 	publicIP  string
+	masterIP  string // agent only: the master this node is paired with
+	ports     string // agent only: forwarded ports it serves
+	nodes     int    // master only: number of remote nodes
 }
 
 func loadMenuInfo() menuInfo {
@@ -86,8 +89,21 @@ func loadMenuInfo() menuInfo {
 		if cfg.PanelPort != 0 {
 			info.panelPort = cfg.PanelPort
 		}
+		if cfg.Role == "agent" && len(cfg.Servers) > 0 {
+			info.masterIP = cfg.Servers[0].IP
+			info.ports = portsCSV(nodePorts(cfg.Servers[0]))
+		}
+		if cfg.Role == "master" {
+			info.nodes = len(cfg.Servers)
+			if cfg.PublicIP != "" {
+				info.publicIP = cfg.PublicIP
+			}
+		}
 	}
-	if info.panelURL == "" {
+	if info.role == "agent" {
+		return info
+	}
+	if info.panelURL == "" && info.publicIP == "" {
 		info.publicIP = detectPublicIP(2500 * time.Millisecond)
 	}
 	return info
@@ -188,7 +204,7 @@ func drawMenu(st menuStyle, info menuInfo) {
 	mid := st.cyan("╟" + strings.Repeat("─", menuWidth) + "╢")
 	bot := st.cyan("╚" + strings.Repeat("═", menuWidth) + "╝")
 
-	title := "S A H A N D   T U N N E L"
+	title := "S T M I N I"
 	ver := "v" + AppVersion
 	gap := menuWidth - 2 - len(title) - len(ver)
 	if gap < 1 {
@@ -200,7 +216,7 @@ func drawMenu(st menuStyle, info menuInfo) {
 	case "master":
 		role = "Master (Iran side)"
 	case "agent":
-		role = "Agent (abroad)"
+		role = "Remote node (abroad)"
 	}
 
 	state := serviceState()
@@ -214,17 +230,31 @@ func drawMenu(st menuStyle, info menuInfo) {
 		svc = st.red("● " + state)
 	}
 
-	panel := info.panelAddress()
-	panelNote := st.dim("domain + HTTPS")
-	if info.panelURL == "" {
-		panelNote = st.dim("IP mode, no HTTPS (option 1 adds a domain)")
-	}
-
 	fmt.Println(top)
 	fmt.Println(boxLine(st, " "+st.bold(title)+strings.Repeat(" ", gap)+st.dim(ver)+" "))
 	fmt.Println(mid)
-	fmt.Println(boxLine(st, "  Panel    "+st.green(panel)))
-	fmt.Println(boxLine(st, "           "+panelNote))
+	if info.role == "agent" {
+		master := info.masterIP
+		if master == "" {
+			master = "not paired"
+		}
+		fmt.Println(boxLine(st, "  Master   "+st.green(master)))
+		ports := info.ports
+		if ports == "" {
+			ports = "-"
+		}
+		if visibleLen(ports) > menuWidth-12 {
+			ports = string([]rune(ports)[:menuWidth-15]) + "..."
+		}
+		fmt.Println(boxLine(st, "  Ports    "+ports))
+		fmt.Println(boxLine(st, "           "+st.dim("settings are edited on the master panel")))
+	} else {
+		fmt.Println(boxLine(st, "  Panel    "+st.green(info.panelAddress())))
+		fmt.Println(boxLine(st, "           "+st.dim("IP mode, no HTTPS")))
+		if info.role == "master" {
+			fmt.Println(boxLine(st, "  Nodes    "+strconv.Itoa(info.nodes)))
+		}
+	}
 	fmt.Println(boxLine(st, "  Role     "+role))
 	fmt.Println(boxLine(st, "  Service  "+svc))
 	fmt.Println(boxLine(st, "  Menu     "+st.yellow(menuShortcut)+st.dim("   or   stmini menu")))
@@ -247,7 +277,7 @@ func drawMenu(st menuStyle, info menuInfo) {
 	col(item("6", "Logs (last 50)"), "")
 	fmt.Println()
 	fmt.Println(st.dim("  SETUP"))
-	col(item("1", "Domain (soon)"), item("7", "Update"))
+	col(item("7", "Update"), st.dim("  [1] Domain & SSL (not in STmini)"))
 	fmt.Println()
 	col("  "+st.red("[8]")+" Uninstall", item("0", "Exit"))
 	fmt.Println()
