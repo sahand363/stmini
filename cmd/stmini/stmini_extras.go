@@ -802,6 +802,7 @@ func startSTminiBackground() {
 	loadTraffic()
 	go trafficLoop()
 	go systemLoop()
+	go busyCheckLoop()
 }
 
 // ---------------------------------------------------------------------------

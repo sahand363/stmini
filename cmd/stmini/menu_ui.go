@@ -78,6 +78,7 @@ type menuInfo struct {
 	publicIP  string
 	masterIP  string // agent only: the master this node is paired with
 	ports     string // agent only: forwarded ports it serves
+	carriers  string // agent only: carrier ports the master dials here
 	nodes     int    // master only: number of remote nodes
 }
 
@@ -92,6 +93,13 @@ func loadMenuInfo() menuInfo {
 		if cfg.Role == "agent" && len(cfg.Servers) > 0 {
 			info.masterIP = cfg.Servers[0].IP
 			info.ports = portsCSV(nodePorts(cfg.Servers[0]))
+			var cp []string
+			for _, t := range cfg.Servers[0].Tunnels {
+				if t.ListenPort > 0 {
+					cp = append(cp, strconv.Itoa(t.ListenPort))
+				}
+			}
+			info.carriers = strings.Join(cp, " ")
 		}
 		if cfg.Role == "master" {
 			info.nodes = len(cfg.Servers)
@@ -247,6 +255,9 @@ func drawMenu(st menuStyle, info menuInfo) {
 			ports = string([]rune(ports)[:menuWidth-15]) + "..."
 		}
 		fmt.Println(boxLine(st, "  Ports    "+ports))
+		if info.carriers != "" {
+			fmt.Println(boxLine(st, "  Carriers "+info.carriers+st.dim(" tcp+udp")))
+		}
 		fmt.Println(boxLine(st, "           "+st.dim("settings are edited on the master panel")))
 	} else {
 		fmt.Println(boxLine(st, "  Panel    "+st.green(info.panelAddress())))

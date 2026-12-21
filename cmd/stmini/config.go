@@ -214,6 +214,9 @@ type SyncResponse struct {
 	MasterNoiseStaticPublicKey string         `json:"master_noise_static_public_key,omitempty"`
 	AgentSigningPublicKey      string         `json:"agent_signing_public_key,omitempty"`
 	AgentNoiseStaticPublicKey  string         `json:"agent_noise_static_public_key,omitempty"`
+	// CarrierBusy (node -> master): method ID -> carrier port this node
+	// could not bind because another program holds it.
+	CarrierBusy map[int]int `json:"carrier_busy,omitempty"`
 }
 
 type DailyUsage struct {

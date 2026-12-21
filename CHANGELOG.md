@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.6 (2026-12-22)
+
+- Carrier ports are opened only on the remote node. The Iran (master) server always dials the node, so it now binds only the panel and the forwarded ports (TCP+UDP); before, it also bound 5 unused carrier ports per node. Example: 2 nodes with 5 + 3 ports = 9 ports on the Iran server instead of 19. `STMINI_MASTER_CARRIERS=1` restores the old behaviour.
+- The remote node no longer dials the master; it only answers.
+- Carrier port taken on the node: the node reports carrier ports it cannot bind; the master moves that method to a free port of the node's block (base+6..base+9) and pushes the change. The master re-checks every ~10 minutes and 10 s after every config change. The panel marks such a method "port busy on node" (Nodes and Transports tabs).
+- The availability check for new carrier ports no longer looks at the Iran server (they are not used there).
+- Installer: the master no longer opens 24101-24999 in UFW; the node install prints its exact carrier ports and says the inbound ports need not be public. The node's `stmini` menu shows its carrier ports.
+
 ## v0.1.5 (2026-12-21)
 
 - After install (Iran master and remote node), the installer opens the SSH menu right away, like Sahand Tunnel. Set STMINI_NO_MENU=1 to skip it; updates never open it.

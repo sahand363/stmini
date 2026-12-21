@@ -28,7 +28,7 @@ const (
 	wsGUID         = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 )
 
-var AppVersion = "0.1.5"
+var AppVersion = "0.1.6"
 
 func main() {
 	if len(os.Args) < 2 {

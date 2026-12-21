@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -298,6 +299,11 @@ func syncServerListenersLocked(peer ServerPeer) {
 	var boundUDP []net.PacketConn
 	tunnels := normalizeTunnels(peer.Tunnels)
 	bindEntries := shouldBindEntryPorts()
+	// Carrier listeners only on the remote node: the master always dials the
+	// node, so on the Iran server only the forwarded ports and the panel are
+	// open. STMINI_MASTER_CARRIERS=1 restores the old behaviour.
+	startCarriers := !bindEntries || os.Getenv("STMINI_MASTER_CARRIERS") == "1"
+	carrierBind := map[int]error{}
 
 	// Per-method start timing (logged only when a resync is slow).
 	var slowParts []string
@@ -327,8 +333,12 @@ func syncServerListenersLocked(peer ServerPeer) {
 
 		// Method 24 (SAHAND-RAW): Raw Packet Tunnel Engine (RFC 793 Framing + X25519/ChaCha20-Poly1305 + ARQ + Mux)
 		if tc.ID == 24 {
-			if pConn, err := startSahandRawServer(peer, tc); err == nil && pConn != nil {
-				boundUDP = append(boundUDP, pConn)
+			if startCarriers {
+				pConn, err := startSahandRawServer(peer, tc)
+				if err == nil && pConn != nil {
+					boundUDP = append(boundUDP, pConn)
+				}
+				carrierBind[tc.ID] = err
 			}
 			if tc.Enabled && peer.IP != "" && bindEntries {
 				forwardPorts := parsePortList(tc.ForwardPorts)
@@ -346,8 +356,12 @@ func syncServerListenersLocked(peer ServerPeer) {
 
 		// Method 01 (WSS): Standards-compliant RFC 6455 WebSocket Secure Server & Upgrader
 		if tc.ID == 1 {
-			if ln, err := startWSSServerListener(peer, tc); err == nil {
-				bound = append(bound, ln)
+			if startCarriers {
+				ln, err := startWSSServerListener(peer, tc)
+				if err == nil {
+					bound = append(bound, ln)
+				}
+				carrierBind[tc.ID] = err
 			}
 			if tc.Enabled && peer.IP != "" && bindEntries {
 				forwardPorts := parsePortList(tc.ForwardPorts)
@@ -365,8 +379,12 @@ func syncServerListenersLocked(peer ServerPeer) {
 
 		// Method 10 (Noise TCP Stealth): Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s with obfuscated length headers
 		if tc.ID == 10 {
-			if ln, err := startNoiseStealthServerListener(peer, tc); err == nil {
-				bound = append(bound, ln)
+			if startCarriers {
+				ln, err := startNoiseStealthServerListener(peer, tc)
+				if err == nil {
+					bound = append(bound, ln)
+				}
+				carrierBind[tc.ID] = err
 			}
 			if tc.Enabled && peer.IP != "" && bindEntries {
 				forwardPorts := parsePortList(tc.ForwardPorts)
@@ -385,8 +403,12 @@ func syncServerListenersLocked(peer ServerPeer) {
 		// Method 28 (REALITY, experimental): xtls/reality server on its own port;
 		// unauthenticated connections are forwarded to reality_dest.
 		if tc.ID == 28 {
-			if ln, err := startRealityServerListener(peer, tc); err == nil {
-				bound = append(bound, ln)
+			if startCarriers {
+				ln, err := startRealityServerListener(peer, tc)
+				if err == nil {
+					bound = append(bound, ln)
+				}
+				carrierBind[tc.ID] = err
 			}
 			if tc.Enabled && peer.IP != "" && bindEntries {
 				for _, fp := range parsePortList(tc.ForwardPorts) {
@@ -400,8 +422,8 @@ func syncServerListenersLocked(peer ServerPeer) {
 			continue
 		}
 
-		if tc.ID == 8 {
-			_ = registerQUICPeerListener(peer, tc)
+		if tc.ID == 8 && startCarriers {
+			carrierBind[tc.ID] = registerQUICPeerListener(peer, tc)
 		}
 
 		listenAddr := fmt.Sprintf("0.0.0.0:%d", tc.ListenPort)
@@ -416,11 +438,14 @@ func syncServerListenersLocked(peer ServerPeer) {
 			MinVersion:   tls.VersionTLS12,
 			NextProtos:   quicTCPFallbackALPN,
 		}
-		ln, err := tls.Listen("tcp", listenAddr, tlsCfg)
-
-		if err == nil {
-			bound = append(bound, ln)
-			go acceptTunnelServerLoop(ln, peer.ID, tc)
+		if startCarriers {
+			ln, err := tls.Listen("tcp", listenAddr, tlsCfg)
+			if err == nil {
+				bound = append(bound, ln)
+				go acceptTunnelServerLoop(ln, peer.ID, tc)
+			} else if carrierBind[tc.ID] == nil {
+				carrierBind[tc.ID] = err
+			}
 		}
 
 		// Engine 2: Bind local forwarding entry ports ONLY on the Entry Server (Master) when Traffic Tunnel toggle is ON
@@ -458,6 +483,10 @@ func syncServerListenersLocked(peer ServerPeer) {
 				}
 			}
 		}
+	}
+
+	if startCarriers {
+		recordCarrierBind(peer.ID, tunnels, carrierBind)
 	}
 
 	engineMu.Lock()
@@ -685,6 +714,9 @@ func processIncomingSync(localPeerID, remoteIP string, pkt SyncPacket) SyncRespo
 
 	var resp SyncResponse
 	resp.OK = true
+	if appCfg.Role == "agent" {
+		resp.CarrierBusy = localCarrierBusyFor(localPeerID)
+	}
 	resp.NodeID = appCfg.NodeID
 	resp.CertPin = appCfg.CertPin
 	resp.MasterSigningPublicKey = appCfg.MasterSigningPublicKey
@@ -837,6 +869,7 @@ func pushParitySyncOverMethod(peer ServerPeer, tc TunnelConfig, latencyMS int64)
 }
 
 func applySyncResponseToPeer(peerID string, resp SyncResponse) {
+	isMasterResp, acceptedVer := false, 0
 	stateMu.Lock()
 	if appCfg.Role == "agent" && resp.MasterUnix > 0 {
 		appCfg.MasterClockDelta = resp.MasterUnix - time.Now().Unix()
@@ -869,10 +902,18 @@ func applySyncResponseToPeer(peerID string, resp SyncResponse) {
 			}
 			appCfg.Servers[i].SyncState = "synced"
 			_ = saveConfig(configPath(), appCfg)
+			if appCfg.Role == "master" && resp.OK {
+				isMasterResp = true
+				acceptedVer = resp.ConfigVersion
+			}
 			break
 		}
 	}
 	stateMu.Unlock()
+	if isMasterResp {
+		handleRemoteCarrierBusy(peerID, resp.CarrierBusy)
+		noteSyncAccepted(peerID, acceptedVer)
+	}
 }
 
 func sortedTunnelIndices(tunnels []TunnelConfig) []int {
@@ -1063,6 +1104,14 @@ func peerLastInboundAt(peerID string) int64 {
 
 func startDiscoveryLoop(peerID string) {
 	ensureCarrierMonitor(peerID)
+	// The remote node never dials the master (the master has no carrier
+	// ports since v0.1.6); it only answers. Its status follows inbound syncs.
+	stateMu.RLock()
+	agentSide := appCfg.Role == "agent"
+	stateMu.RUnlock()
+	if agentSide && os.Getenv("STMINI_MASTER_CARRIERS") != "1" {
+		return
+	}
 	discoveryMu.Lock()
 	if ch, ok := discoveryCancel[peerID]; ok {
 		close(ch)

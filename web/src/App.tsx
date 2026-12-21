@@ -102,6 +102,8 @@ type MethodHealth = {
   latency_ms: number;
   last_ok_sec: number;
   conns: number;
+  port?: number;
+  remote_busy_port?: number;
 };
 
 type PortMode = { mode: "auto" | "pin" | "pin_fallback"; method?: number; current?: number };
@@ -453,6 +455,9 @@ export default function App() {
     if (!m.enabled) {
       cls += " off";
       detail = t("disabled");
+    } else if (m.remote_busy_port) {
+      cls += " bad";
+      detail = t("port busy on node");
     } else if (m.known && m.healthy) {
       cls += " ok";
       detail = `${num(m.latency_ms)}ms`;
@@ -462,7 +467,13 @@ export default function App() {
     }
     if (m.warm && m.enabled) cls += " warm";
     return (
-      <span className={cls} key={m.id} title={`${m.name}${m.warm ? " • " + t("Warm") : ""}`}>
+      <span
+        className={cls}
+        key={m.id}
+        title={`${m.name}${m.port ? " • :" + m.port : ""}${m.warm ? " • " + t("Warm") : ""}${
+          m.remote_busy_port ? " • " + t("Another program uses this port on the remote server. Change it in the Transports tab.") : ""
+        }`}
+      >
         {m.warm && m.enabled && <Zap size={11} />}
         <b>{SHORT[m.id] || m.name}</b>
         <span>{detail}</span>
@@ -716,6 +727,9 @@ export default function App() {
         <div className="stm-tunnel-sub">
           <span className="port-chip" dir="ltr">:{tc.listen_port}</span>
           <span className="stm-note">{t(METHOD_NOTES[tc.id] || "")}</span>
+          {views[n.id]?.methods?.find((m) => m.id === tc.id)?.remote_busy_port ? (
+            <span className="disc-pill disc-fail">{t("Port busy on the remote server")}</span>
+          ) : null}
           {disc && disc.tested_at && (
             <span className={`disc-pill ${disc.success ? "disc-ok" : "disc-fail"}`}>
               {t("Last test")}: {disc.success ? `${t("ok")} ${num(disc.latency_ms)}ms` : `${t("failed")}${disc.error_reason ? " (" + disc.error_reason + ")" : ""}`}
@@ -729,7 +743,7 @@ export default function App() {
         {open && (
           <div className="tunnel-settings">
             <div className="settings-grid">
-              {field("CARRIER PORT", "listen_port")}
+              {field("CARRIER PORT (ON THE REMOTE SERVER)", "listen_port")}
               {(tc.id === 1 || tc.id === 8) && field("SNI", "sni", "www.example.com")}
               {tc.id === 1 && field("WEBSOCKET PATH", "ws_path", "/ws")}
               {tc.id === 28 && field("REALITY TARGET", "reality_dest", "www.microsoft.com:443")}

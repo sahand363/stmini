@@ -158,7 +158,7 @@ func allocateNonCollidingTunnelsForNewPeer(existing []ServerPeer, peerID, remote
 		conflict := false
 		for idx := range methodCatalogue {
 			p := carrierPortFor(slot, idx)
-			if usedListenPorts[p] || !localPortFree(p) {
+			if usedListenPorts[p] {
 				conflict = true
 				break
 			}

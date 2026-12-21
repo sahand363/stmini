@@ -145,12 +145,22 @@ EOF
 
 open_firewall() {
     # Only touches UFW when it is active; never enables or resets it.
+    # Arguments are ufw rules ("24100/tcp", "24101:24999/udp").
     if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
         log "Opening STmini ports in UFW"
-        ufw allow "${CARRIER_RANGE}/tcp" >/dev/null || true
-        ufw allow "${CARRIER_RANGE}/udp" >/dev/null || true
         for p in "$@"; do ufw allow "$p" >/dev/null || true; done
     fi
+}
+
+# node_carrier_ports prints the carrier ports this node got from the master
+# ("24101 24102 ..."), empty when the config does not have them yet.
+node_carrier_ports() {
+    python3 - "$CONFIG" <<'PY' 2>/dev/null || true
+import json, sys
+c = json.load(open(sys.argv[1]))
+s = (c.get("servers") or [{}])[0]
+print(" ".join(str(t["listen_port"]) for t in s.get("tunnels") or [] if t.get("listen_port")))
+PY
 }
 
 detect_public_ip() {
@@ -209,8 +219,10 @@ if [ "$MODE" = "join" ]; then
     log "Pairing with the master at ${MASTER}"
     STMINI_CONFIG="$CONFIG" "$BIN" join "$MASTER" "$FP" "$TOKEN" || fail "Pairing failed (wrong or old command?)."
 
-    open_firewall
+    # Carrier ports live only on this node (the master dials them).
+    open_firewall "${CARRIER_RANGE}/tcp" "${CARRIER_RANGE}/udp"
     write_service
+    CPORTS="$(node_carrier_ports)"
 
     echo
     echo -e "${C}╔══════════════════════════════════════════════╗${N}"
@@ -219,6 +231,15 @@ if [ "$MODE" = "join" ]; then
     echo
     echo -e "  Build your inbounds (3x-ui or any panel) on the ports the master gave you."
     echo -e "  Users connect to ${G}${MASTER}:<port>${N}."
+    echo
+    if [ -n "$CPORTS" ]; then
+        echo -e "  Carrier ports on this server: ${Y}${CPORTS}${N} (TCP + UDP)"
+    else
+        echo -e "  Carrier ports on this server: 5 ports in ${Y}24101-24999${N} (TCP + UDP)"
+    fi
+    echo -e "  ${D}If your provider has its own firewall, open them there. A port that is taken${N}"
+    echo -e "  ${D}by another program is moved to a free one automatically (see: stmini).${N}"
+    echo -e "  ${D}Your inbound ports do not need to be open to the internet.${N}"
     echo -e "  SSH menu  ${Y}stmini${N}"
     echo
     open_menu
@@ -268,7 +289,7 @@ else
         --admin-password-stdin >/dev/null || fail "Configuration failed."
     unset P1 P2
     chmod 0600 "$CONFIG"
-    open_firewall "${PANEL_PORT}/tcp"
+    open_firewall "${PANEL_PORT}/tcp"   # no carrier ports on the master
     write_service
 fi
 
@@ -283,7 +304,8 @@ echo -e "${C}╚═════════════════════�
 echo
 echo -e "  Panel     ${G}http://${PUBLIC_IP}:${PANEL_PORT}${N}"
 echo -e "  Next      Nodes → name, remote IP, ports → Add Node → Copy Install Command"
-echo -e "  ${D}Carrier ports 24101-24999 (TCP+UDP). Forwarded ports are checked before use.${N}"
+echo -e "  ${D}On this server only the panel and the forwarded ports are opened (TCP+UDP);${N}"
+echo -e "  ${D}open the forwarded ports in your firewall. Carrier ports live on the remote nodes.${N}"
 echo -e "  SSH menu  ${Y}stmini${N}   ${D}(update, restart, logs, uninstall)${N}"
 echo
 open_menu

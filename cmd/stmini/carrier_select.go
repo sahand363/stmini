@@ -552,6 +552,10 @@ type MethodHealthView struct {
 	LatencyMS int64  `json:"latency_ms"`
 	LastOKSec int64  `json:"last_ok_sec"` // seconds ago, -1 = never
 	Conns     int64  `json:"conns"`
+	// Carrier port on the remote node and, when that node reported it taken
+	// by another program, the same port in RemoteBusyPort.
+	Port           int `json:"port"`
+	RemoteBusyPort int `json:"remote_busy_port,omitempty"`
 }
 
 type PortModeView struct {
@@ -562,11 +566,15 @@ type PortModeView struct {
 
 func methodHealthViews(p ServerPeer) []MethodHealthView {
 	warm := warmSetOf(p)
+	busy := remoteBusyFor(p.ID)
 	healthMu.Lock()
 	defer healthMu.Unlock()
 	var out []MethodHealthView
 	for _, t := range p.Tunnels {
-		v := MethodHealthView{ID: t.ID, Name: t.Name, Enabled: t.Enabled && t.Implemented, Warm: warm[t.ID], LastOKSec: -1}
+		v := MethodHealthView{ID: t.ID, Name: t.Name, Enabled: t.Enabled && t.Implemented, Warm: warm[t.ID], LastOKSec: -1, Port: t.ListenPort}
+		if bp, ok := busy[t.ID]; ok && bp == t.ListenPort {
+			v.RemoteBusyPort = bp
+		}
 		if h := healthTable[p.ID][t.ID]; h != nil {
 			v.Known, v.Healthy, v.LatencyMS, v.Conns = h.Known, h.Healthy, h.LatencyMS, h.conns
 			if !h.LastOK.IsZero() {
