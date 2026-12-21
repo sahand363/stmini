@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.4 (2026-12-21)
+
+- Nodes tab: each node card is split into clear sections: Usage (live speed, today, this month, total, open connections), Carriers (with the warm-methods setting), and Ports as a table (port, method, method in use now, traffic used).
+- Each node now has its own daily usage chart (upload and download, 7 or 30 days). `/api/v1/stats` returns the last 30 days per node.
+- Traffic tab chart now has a Y axis with byte values, gridlines and a hover readout per day.
+- Traffic counters can no longer be reset from the panel; the reset button and `/api/v1/traffic/reset` are removed. Counters are only cleared when a node is deleted.
+
 ## v0.1.3 (2026-12-21)
 
 - QUIC carrier (08) is now obfuscated with a Salamander-style layer: every packet is salt(8) + packet XOR BLAKE2b-256(key, salt), key derived from the node's join token. Measured on a real Iran -> UK path: QUIC-looking packets 0/5 on every port, obfuscated packets 15/15, plain UDP ~100%. Both servers must run v0.1.3 for QUIC to connect.

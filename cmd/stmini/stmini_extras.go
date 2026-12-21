@@ -318,6 +318,7 @@ type PeerTraffic struct {
 	DownBps   uint64        `json:"down_bps"`
 	Conns     int64         `json:"conns"`
 	Ports     []PortTraffic `json:"ports"`
+	Days      []TrafficDay  `json:"days"` // last 30 days, oldest first, zero-filled
 }
 
 type trafficStoreFile struct {
@@ -532,6 +533,17 @@ func trafficSnapshot(peerID string) PeerTraffic {
 			out.MonthDown += d.Down
 		}
 	}
+	byDate := make(map[string]TrafficDay, len(st.days))
+	for _, d := range st.days {
+		byDate[d.Date] = d
+	}
+	out.Days = make([]TrafficDay, 0, 30)
+	for i := 29; i >= 0; i-- {
+		ds := now.AddDate(0, 0, -i).Format("2006-01-02")
+		d := byDate[ds]
+		d.Date = ds
+		out.Days = append(out.Days, d)
+	}
 	all := map[int]bool{}
 	for p := range st.ports {
 		all[p] = true
@@ -551,6 +563,8 @@ func trafficSnapshot(peerID string) PeerTraffic {
 	return out
 }
 
+// resetTraffic drops a node's counters. It is only called when the node itself
+// is deleted; the panel deliberately offers no way to zero the counters.
 func resetTraffic(peerID string) {
 	trafficMu.Lock()
 	delete(traffic, peerID)
@@ -775,28 +789,10 @@ func handleDashboardStats(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"system": sys, "nodes": nodes, "lang": panelLang(), "version": AppVersion})
 }
 
-func handleTrafficReset(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var req struct {
-		ServerID string `json:"server_id"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil || req.ServerID == "" {
-		http.Error(w, "server_id required", http.StatusBadRequest)
-		return
-	}
-	resetTraffic(req.ServerID)
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write([]byte(`{"ok":true}`))
-}
-
 func registerSTminiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/stats", requireAuth(handleDashboardStats))
 	mux.HandleFunc("/api/v1/servers/ports", requireAuth(handleNodePorts))
 	mux.HandleFunc("/api/v1/ports/check", requireAuth(handlePortCheck))
-	mux.HandleFunc("/api/v1/traffic/reset", requireAuth(handleTrafficReset))
 	mux.HandleFunc("/api/v1/servers/portmode", requireAuth(handlePortMode))
 	mux.HandleFunc("/api/v1/servers/warm", requireAuth(handleWarmCount))
 	mux.HandleFunc("/api/v1/settings/lang", requireAuth(handlePanelLang))

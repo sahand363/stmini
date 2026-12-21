@@ -13,7 +13,6 @@ import {
   Pause,
   Play,
   Plus,
-  RefreshCw,
   Save,
   Server,
   Shield,
@@ -23,6 +22,7 @@ import {
 } from "lucide-react";
 import logoUrl from "./assets/logo.svg";
 import { Lang, makeT, toFaDigits } from "./i18n";
+import { BarChart, ChartPoint } from "./Chart";
 
 type Tab = "nodes" | "transports" | "traffic";
 
@@ -89,6 +89,7 @@ type PeerTraffic = {
   down_bps: number;
   conns: number;
   ports?: { port: number; up: number; down: number }[] | null;
+  days?: { date: string; up: number; down: number }[] | null;
 };
 
 type MethodHealth = {
@@ -148,6 +149,24 @@ function fmtUptime(sec: number): string {
   return d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
+// nodeDays returns the last `n` days of a node's traffic for the chart,
+// zero-filled so a new node still shows an empty axis.
+function nodeDays(tr: PeerTraffic | undefined, n: number): ChartPoint[] {
+  const src = tr?.days || [];
+  const out: ChartPoint[] = [];
+  const now = new Date();
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const hit = src.find((x) => x.date === key);
+    out.push({ date: key, a: hit?.up || 0, b: hit?.down || 0 });
+  }
+  if (src.length >= n) {
+    return src.slice(-n).map((x) => ({ date: x.date, a: x.up, b: x.down }));
+  }
+  return out;
+}
+
 async function postJSON(url: string, body: unknown): Promise<Response> {
   return fetch(url, {
     method: "POST",
@@ -176,6 +195,7 @@ export default function App() {
   const [sys, setSys] = useState<SystemStats | null>(null);
   const [days, setDays] = useState<DailyUsage[]>([]);
   const [range, setRange] = useState<7 | 30>(7);
+  const [nodeRange, setNodeRange] = useState<Record<string, 7 | 30>>({});
 
   const [newName, setNewName] = useState("");
   const [newIP, setNewIP] = useState("");
@@ -366,12 +386,6 @@ export default function App() {
     await loadStats();
   }
 
-  async function resetTraffic(id: string) {
-    if (!window.confirm(t("Reset traffic counters for this node?"))) return;
-    await postJSON("/api/v1/traffic/reset", { server_id: id });
-    await loadStats();
-  }
-
   // ---- transport actions ---------------------------------------------------------
   const node = nodes.find((n) => n.id === selNode);
 
@@ -524,113 +538,140 @@ export default function App() {
         </div>
 
         <div className="stm-node">
-          <div className="stm-traffic">
-            <div className="stm-tr-item">
-              <ArrowUp size={13} />
-              <span className="stm-tr-rate" dir="ltr">{num(fmtBytes(tr?.up_bps || 0))}/s</span>
-            </div>
-            <div className="stm-tr-item">
-              <ArrowDown size={13} />
-              <span className="stm-tr-rate" dir="ltr">{num(fmtBytes(tr?.down_bps || 0))}/s</span>
-            </div>
-            {(
-              [
-                ["TODAY", tr?.today_up, tr?.today_down],
-                ["MONTH", tr?.month_up, tr?.month_down],
-                ["TOTAL", tr?.up, tr?.down],
-              ] as [string, number | undefined, number | undefined][]
-            ).map(([label, u, d]) => (
-              <div className="stm-tr-item" key={label}>
-                <span className="stm-tr-label">{t(label)}</span>
-                <span dir="ltr">
-                  ↑{num(fmtBytes(u || 0))} ↓{num(fmtBytes(d || 0))}
-                </span>
-              </div>
-            ))}
-            <div className="stm-tr-item">
-              <span className="stm-tr-label">{t("CONNS")}</span>
-              <span>{num(tr?.conns || 0)}</span>
-            </div>
-            <button className="stm-mini-btn" onClick={() => resetTraffic(n.id)} title={t("Reset counters")} aria-label={t("Reset counters")}>
-              <RefreshCw size={12} />
-            </button>
-          </div>
-
-          <div className="stm-row">
-            <span className="stm-tr-label">{t("CARRIERS")}</span>
-            <div className="stm-carriers">{methods.map(carrierBadge)}</div>
-            <label className="stm-warm" title={t("Kept connected and checked every few minutes. 1 = one method at a time.")}>
-              <Zap size={12} />
-              <select value={v?.warm_count || 2} onChange={(e) => setWarm(n.id, Number(e.target.value))}>
-                {[1, 2, 3, 4, 5].map((x) => (
-                  <option key={x} value={x}>
-                    {num(x)}
-                  </option>
+          <section className="stm-sec">
+            <div className="stm-sec-head">
+              <span className="stm-sec-title">{t("USAGE")}</span>
+              <div className="range-selector stm-range-sm">
+                {([7, 30] as const).map((r) => (
+                  <button key={r} className={`range-btn ${(nodeRange[n.id] || 7) === r ? "active" : ""}`} onClick={() => setNodeRange((p) => ({ ...p, [n.id]: r }))}>
+                    {t(r === 7 ? "7 days" : "30 days")}
+                  </button>
                 ))}
-              </select>
-              <span>{t("warm methods")}</span>
-            </label>
-          </div>
-
-          <div className="stm-row stm-ports">
-            <span className="stm-tr-label">{t("PORTS")}</span>
-            {ports.length === 0 && <span className="stm-port-empty">{t("No ports yet")}</span>}
-            {ports.map((p) => {
-              const st = pstatus[String(p)];
-              const pm = modes[String(p)] || { mode: "auto" };
-              const pt = tr?.ports?.find((x) => x.port === p);
-              const val = pm.mode === "auto" ? "auto" : `${pm.mode}:${pm.method}`;
-              return (
-                <div className={`stm-port ${st === "busy" ? "busy" : st === "ok" ? "ok" : ""}`} key={p}>
-                  <span
-                    className="stm-port-num"
-                    dir="ltr"
-                    title={st === "busy" ? t("Another program is using this port on this server") : `↑${fmtBytes(pt?.up || 0)} ↓${fmtBytes(pt?.down || 0)}`}
-                  >
-                    {p}
-                    {st === "busy" ? ` • ${t("BUSY")}` : ""}
+              </div>
+            </div>
+            <div className="stm-stats">
+              <div className="stm-stat stm-stat-live">
+                <span className="stm-stat-label">{t("Live speed")}</span>
+                <span className="stm-stat-up" dir="ltr"><ArrowUp size={12} />{num(fmtBytes(tr?.up_bps || 0))}/s</span>
+                <span className="stm-stat-down" dir="ltr"><ArrowDown size={12} />{num(fmtBytes(tr?.down_bps || 0))}/s</span>
+              </div>
+              {(
+                [
+                  ["Today", tr?.today_up, tr?.today_down],
+                  ["This month", tr?.month_up, tr?.month_down],
+                  ["Total", tr?.up, tr?.down],
+                ] as [string, number | undefined, number | undefined][]
+              ).map(([label, u, d]) => (
+                <div className="stm-stat" key={label}>
+                  <span className="stm-stat-label">{t(label)}</span>
+                  <span className="stm-stat-sum" dir="ltr">{num(fmtBytes((u || 0) + (d || 0)))}</span>
+                  <span className="stm-stat-split" dir="ltr">
+                    ↑{num(fmtBytes(u || 0))} ↓{num(fmtBytes(d || 0))}
                   </span>
-                  <select
-                    value={val}
-                    onChange={(e) => setPortMode(n.id, p, e.target.value)}
-                    title={t("Auto: best live method, new connections spread over methods with similar latency.")}
-                  >
-                    <option value="auto">{t("Auto")}</option>
-                    {methods.map((m) => (
-                      <option key={"p" + m.id} value={`pin:${m.id}`}>
-                        {t("Pin")} {SHORT[m.id]}
-                      </option>
-                    ))}
-                    {methods.map((m) => (
-                      <option key={"f" + m.id} value={`pin_fallback:${m.id}`}>
-                        {t("Pin + fallback")} {SHORT[m.id]} → {t("Auto")}
-                      </option>
-                    ))}
-                  </select>
-                  {pm.current ? (
-                    <span className="stm-port-via">
-                      {t("via")} {SHORT[pm.current]}
-                    </span>
-                  ) : null}
                 </div>
-              );
-            })}
-          </div>
-
-          <div className="stm-ports-edit">
-            <input
-              dir="ltr"
-              value={draft ?? ports.join(", ")}
-              onChange={(e) => setPortDraft((p) => ({ ...p, [n.id]: e.target.value }))}
-              placeholder="2083, 2087, 8443"
-              aria-label={t("FORWARDED PORTS")}
+              ))}
+              <div className="stm-stat">
+                <span className="stm-stat-label">{t("Connections")}</span>
+                <span className="stm-stat-sum">{num(tr?.conns || 0)}</span>
+                <span className="stm-stat-split">{t("open now")}</span>
+              </div>
+            </div>
+            <BarChart
+              data={nodeDays(tr, nodeRange[n.id] || 7)}
+              labelA={t("Upload")}
+              labelB={t("Download")}
+              fmt={fmtBytes}
+              num={num}
+              height={150}
             />
-            <button className="save-tunnel-btn" disabled={draft === undefined || busy === "ports:" + n.id} onClick={() => savePorts(n.id)}>
-              <Save size={14} />
-              <span>{busy === "ports:" + n.id ? t("Checking...") : t("Save Ports")}</span>
-            </button>
-          </div>
-          {msg && <div className={`stm-port-msg ${msg.ok ? "ok" : "err"}`}>{msg.text}</div>}
+          </section>
+
+          <section className="stm-sec">
+            <div className="stm-sec-head">
+              <span className="stm-sec-title">{t("CARRIERS")}</span>
+              <label className="stm-warm" title={t("Kept connected and checked every few minutes. 1 = one method at a time.")}>
+                <Zap size={12} />
+                <span>{t("warm methods")}</span>
+                <select value={v?.warm_count || 2} onChange={(e) => setWarm(n.id, Number(e.target.value))}>
+                  {[1, 2, 3, 4, 5].map((x) => (
+                    <option key={x} value={x}>
+                      {num(x)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="stm-carriers">{methods.map(carrierBadge)}</div>
+          </section>
+
+          <section className="stm-sec">
+            <div className="stm-sec-head">
+              <span className="stm-sec-title">{t("PORTS")}</span>
+              <span className="item-count">{num(ports.length)}</span>
+            </div>
+            {ports.length === 0 ? (
+              <span className="stm-port-empty">{t("No ports yet")}</span>
+            ) : (
+              <div className="stm-ptable">
+                <div className="stm-ptable-head">
+                  <span>{t("Port")}</span>
+                  <span>{t("Method")}</span>
+                  <span>{t("Now on")}</span>
+                  <span>{t("Used")}</span>
+                </div>
+                {ports.map((p) => {
+                  const st = pstatus[String(p)];
+                  const pm = modes[String(p)] || { mode: "auto" };
+                  const pt = tr?.ports?.find((x) => x.port === p);
+                  const val = pm.mode === "auto" ? "auto" : `${pm.mode}:${pm.method}`;
+                  return (
+                    <div className={`stm-ptable-row ${st === "busy" ? "busy" : st === "ok" ? "ok" : ""}`} key={p}>
+                      <span className="stm-port-num" dir="ltr" title={st === "busy" ? t("Another program is using this port on this server") : ""}>
+                        {p}
+                        {st === "busy" && <em>{t("BUSY")}</em>}
+                      </span>
+                      <select
+                        value={val}
+                        onChange={(e) => setPortMode(n.id, p, e.target.value)}
+                        title={t("Auto: best live method, new connections spread over methods with similar latency.")}
+                      >
+                        <option value="auto">{t("Auto")}</option>
+                        {methods.map((m) => (
+                          <option key={"p" + m.id} value={`pin:${m.id}`}>
+                            {t("Pin")} {SHORT[m.id]}
+                          </option>
+                        ))}
+                        {methods.map((m) => (
+                          <option key={"f" + m.id} value={`pin_fallback:${m.id}`}>
+                            {t("Pin + fallback")} {SHORT[m.id]} → {t("Auto")}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="stm-port-via">{pm.current ? SHORT[pm.current] : "–"}</span>
+                      <span className="stm-port-used" dir="ltr" title={`↑${fmtBytes(pt?.up || 0)} ↓${fmtBytes(pt?.down || 0)}`}>
+                        {num(fmtBytes((pt?.up || 0) + (pt?.down || 0)))}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="stm-ports-edit">
+              <input
+                dir="ltr"
+                value={draft ?? ports.join(", ")}
+                onChange={(e) => setPortDraft((p) => ({ ...p, [n.id]: e.target.value }))}
+                placeholder="2083, 2087, 8443"
+                aria-label={t("FORWARDED PORTS")}
+              />
+              <button className="save-tunnel-btn" disabled={draft === undefined || busy === "ports:" + n.id} onClick={() => savePorts(n.id)}>
+                <Save size={14} />
+                <span>{busy === "ports:" + n.id ? t("Checking...") : t("Save Ports")}</span>
+              </button>
+            </div>
+            {msg && <div className={`stm-port-msg ${msg.ok ? "ok" : "err"}`}>{msg.text}</div>}
+          </section>
         </div>
       </article>
     );
@@ -711,7 +752,6 @@ export default function App() {
 
   function renderTraffic() {
     const list = days.slice(-range);
-    const max = Math.max(1, ...list.map((d) => Math.max(d.rx_bytes, d.tx_bytes)));
     return (
       <section className="page-section">
         <div className="stm-traffic-head">
@@ -729,22 +769,17 @@ export default function App() {
             <p>{t("No data yet")}</p>
           </div>
         ) : (
-          <div className="stm-chart" dir="ltr">
-            {list.map((d) => (
-              <div className="stm-chart-col" key={d.date} title={`${d.date}\n↓ ${fmtBytes(d.rx_bytes)}  ↑ ${fmtBytes(d.tx_bytes)}`}>
-                <div className="stm-chart-bars">
-                  <span className="rx" style={{ height: `${(100 * d.rx_bytes) / max}%` }} />
-                  <span className="tx" style={{ height: `${(100 * d.tx_bytes) / max}%` }} />
-                </div>
-                <span className="stm-chart-date">{num(d.date.slice(5))}</span>
-              </div>
-            ))}
+          <div className="stm-chart-card">
+            <BarChart
+              data={list.map((d) => ({ date: d.date, a: d.rx_bytes, b: d.tx_bytes }))}
+              labelA={t("Received")}
+              labelB={t("Sent")}
+              fmt={fmtBytes}
+              num={num}
+              height={220}
+            />
           </div>
         )}
-        <div className="stm-legend">
-          <span><i className="rx" /> {t("Received")}</span>
-          <span><i className="tx" /> {t("Sent")}</span>
-        </div>
 
         <h3 className="stm-subhead">{t("Per node")}</h3>
         <div className="stm-node-table">
