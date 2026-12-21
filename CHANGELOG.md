@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.7 (2026-12-22)
+
+- Rose theme: neutral dark/light backgrounds (as in Sahand Tunnel) with a rose accent (#f0789a dark, #c23d66 light) instead of the violet-tinted theme, which was hard on the eyes. Status colours unchanged. Logo recoloured.
+
 ## v0.1.6 (2026-12-22)
 
 - Carrier ports are opened only on the remote node. The Iran (master) server always dials the node, so it now binds only the panel and the forwarded ports (TCP+UDP); before, it also bound 5 unused carrier ports per node. Example: 2 nodes with 5 + 3 ports = 9 ports on the Iran server instead of 19. `STMINI_MASTER_CARRIERS=1` restores the old behaviour.

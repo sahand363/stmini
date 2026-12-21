@@ -19,15 +19,15 @@
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 
-  --bg: #0d0a14;
-  --panel: #151020;
-  --panel-hover: #1c152b;
-  --input: #110c1a;
-  --border: #2a2140;
-  --text: #efeaf7;
-  --muted: #8a80a0;
-  --subtle: #615777;
-  --accent: #b08cff;
+  --bg: #0e0c10;
+  --panel: #17141a;
+  --panel-hover: #1e1a22;
+  --input: #120f14;
+  --border: #2b2530;
+  --text: #efeaee;
+  --muted: #8c8290;
+  --subtle: #645a68;
+  --accent: #f0789a;
   --green: #36c98f;
   --amber: #e5a93b;
   --red: #e07878;
@@ -35,15 +35,15 @@
 }
 
 :root[data-theme="light"] {
-  --bg: #f7f4fc;
+  --bg: #f8f5f6;
   --panel: #ffffff;
-  --panel-hover: #f4effb;
-  --input: #faf8fd;
-  --border: #e7e0f1;
+  --panel-hover: #f7f0f3;
+  --input: #fbf8f9;
+  --border: #ece2e6;
   --text: #182230;
   --muted: #6d7888;
   --subtle: #8a95a4;
-  --accent: #7c3aed;
+  --accent: #c23d66;
   --green: #159b69;
   --amber: #c4841d;
   --red: #d35f5f;
@@ -118,8 +118,8 @@ select:focus-visible {
   height: 34px;
   justify-content: center;
   color: var(--accent);
-  background: rgba(176, 140, 255, 0.1);
-  border: 1px solid rgba(176, 140, 255, 0.17);
+  background: rgba(240, 120, 154, 0.1);
+  border: 1px solid rgba(240, 120, 154, 0.17);
   border-radius: 10px;
 }
 
@@ -327,8 +327,8 @@ select:focus-visible {
   gap: 8px;
   padding: 0 15px;
   color: #fff;
-  background: #7c3aed;
-  border: 1px solid #8b5cf6;
+  background: #c23d66;
+  border: 1px solid #d24d76;
   border-radius: 8px;
   font-size: 11px;
   font-weight: 600;
@@ -338,7 +338,7 @@ select:focus-visible {
 }
 
 .add-button:hover {
-  background: #8b5cf6;
+  background: #d24d76;
 }
 
 .section-divider {
@@ -452,7 +452,7 @@ select:focus-visible {
   align-items: center;
   justify-content: center;
   color: var(--accent);
-  background: rgba(176, 140, 255, 0.08);
+  background: rgba(240, 120, 154, 0.08);
   border-radius: 9px;
 }
 
@@ -800,7 +800,7 @@ select:focus-visible {
 
 .sec-verified {
   color: #22b8c9;
-  background: rgba(176, 140, 255, 0.13);
+  background: rgba(240, 120, 154, 0.13);
 }
 
 .sec-low {
@@ -933,8 +933,8 @@ select:focus-visible {
   gap: 7px;
   padding: 0 15px;
   border-radius: 8px;
-  border: 1px solid #8b5cf6;
-  background: #7c3aed;
+  border: 1px solid #d24d76;
+  background: #c23d66;
   color: #fff;
   font-size: 11px;
   font-weight: 600;
@@ -943,7 +943,7 @@ select:focus-visible {
 }
 
 .save-tunnel-btn:hover {
-  background: #8b5cf6;
+  background: #d24d76;
 }
 
 .save-tunnel-btn:disabled {
@@ -1272,8 +1272,8 @@ select:focus-visible {
   border-radius: 10px;
   font-size: 12.5px;
   line-height: 1.6;
-  background: rgba(176, 140, 255, 0.08);
-  border: 1px solid rgba(176, 140, 255, 0.25);
+  background: rgba(240, 120, 154, 0.08);
+  border: 1px solid rgba(240, 120, 154, 0.25);
 }
 
 .brand-logo {
@@ -1520,8 +1520,8 @@ select:focus-visible {
   border-radius: 12px;
 }
 .stm-sys-app {
-  border-color: rgba(176, 140, 255, 0.35);
-  background: linear-gradient(180deg, rgba(176, 140, 255, 0.08), var(--panel));
+  border-color: rgba(240, 120, 154, 0.35);
+  background: linear-gradient(180deg, rgba(240, 120, 154, 0.08), var(--panel));
 }
 .stm-sys-label,
 .stm-tr-label {
@@ -1704,7 +1704,7 @@ html[dir="rtl"] .tunnel-expand svg:last-child {
   opacity: 0.45;
 }
 .stm-carrier.warm {
-  box-shadow: inset 0 0 0 1px rgba(176, 140, 255, 0.45);
+  box-shadow: inset 0 0 0 1px rgba(240, 120, 154, 0.45);
 }
 .stm-carrier.warm svg {
   color: var(--accent);
