@@ -1564,7 +1564,7 @@ func dialNoiseStealthSession(
 	if err != nil {
 		return nil, err
 	}
-	enableKeepAlive(rawConn)
+	enableCarrierKeepAlive(rawConn)
 	_ = rawConn.SetDeadline(time.Now().Add(timeout))
 
 	if err := writeNoiseHandshakePacket(rawConn, obfsKey, true, noiseWireTypeHandshakeMsg1, msg1Wire); err != nil {
@@ -1647,7 +1647,7 @@ func startNoiseStealthServerListener(peer ServerPeer, tc TunnelConfig) (net.List
 			if aErr != nil {
 				return
 			}
-			enableKeepAlive(conn)
+			enableCarrierKeepAlive(conn)
 			go handleNoiseStealthServerConn(conn, peer, tc)
 		}
 	}()
@@ -1898,7 +1898,16 @@ func pipeNoiseTransportAndTCP(ntc *noiseTransportConn, tcpConn net.Conn, speedLi
 	go func() {
 		defer wg.Done()
 		buf := make([]byte, 16*1024)
-		_, _ = io.CopyBuffer(toNoise, tcpConn, buf)
+		if _, err := io.CopyBuffer(toNoise, tcpConn, buf); err != nil && !errors.Is(err, net.ErrClosed) {
+			// The TCP side failed (reset, or the master abandoned this carrier
+			// attempt): close the carrier too instead of waiting for the far
+			// side, which may never answer on a dead path. Only the socket is
+			// closed here (it unblocks the reader); the caller's ntc.Close()
+			// wipes the keys once both directions have stopped.
+			_ = ntc.raw.Close()
+			_ = tcpConn.Close()
+			return
+		}
 		_ = ntc.CloseWrite()
 	}()
 

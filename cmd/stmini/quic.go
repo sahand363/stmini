@@ -928,7 +928,7 @@ func dialQUICTCPFallback(peer ServerPeer, tc TunnelConfig, timeout time.Duration
 	if err != nil {
 		return nil, err
 	}
-	enableKeepAlive(rawConn)
+	enableCarrierKeepAlive(rawConn)
 	_ = rawConn.SetDeadline(time.Now().Add(timeout + time.Second))
 
 	sni := strings.TrimSpace(tc.SNI)
@@ -1259,7 +1259,15 @@ func pipeQUICStreamAndTCP(stream *quic.Stream, tcpConn net.Conn, speedLimitMBps 
 	go func() {
 		defer wg.Done()
 		buf := make([]byte, 32*1024)
-		_, _ = io.CopyBuffer(toStream, tcpConn, buf)
+		if _, err := io.CopyBuffer(toStream, tcpConn, buf); err != nil && !errors.Is(err, net.ErrClosed) {
+			// TCP side failed (reset, or an abandoned carrier attempt on the
+			// master): cancel the stream both ways instead of waiting for the
+			// far side.
+			stream.CancelWrite(0)
+			stream.CancelRead(0)
+			_ = tcpConn.Close()
+			return
+		}
 		_ = stream.Close()
 	}()
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"net"
 	"testing"
 )
@@ -67,20 +68,32 @@ func TestWarmSetIncludesPinned(t *testing.T) {
 	}
 }
 
-func TestAttemptConnHoldsCloseUntilUsed(t *testing.T) {
+func TestAttemptConnHoldsCloseUntilReply(t *testing.T) {
 	a, b := net.Pipe()
 	defer b.Close()
-	ac := &attemptConn{Conn: a}
+	st := &carryState{}
+	ac := newAttemptConn(a, st)
 	_ = ac.Close() // forwarder gave up before using the client
 	go func() { _, _ = b.Write([]byte("x")) }()
 	buf := make([]byte, 1)
-	ac2 := &attemptConn{Conn: a}
+	ac2 := newAttemptConn(a, st)
 	if _, err := ac2.Read(buf); err != nil {
 		t.Fatalf("client must still be open for the next carrier: %v", err)
 	}
+	// Reading the client alone does not commit the attempt: no reply yet, so
+	// the next carrier may still take the connection.
+	_ = ac2.Close()
+	go func() { _, _ = b.Write([]byte("y")) }()
+	if _, err := ac2.Read(buf); err != nil {
+		t.Fatalf("close before any reply must not close the client: %v", err)
+	}
+	go func() { _, _ = io.ReadFull(b, make([]byte, 2)) }()
+	if _, err := ac2.Write([]byte("ok")); err != nil {
+		t.Fatalf("write: %v", err)
+	}
 	_ = ac2.Close()
 	if _, err := a.Read(buf); err == nil {
-		t.Fatal("close after use must close the client")
+		t.Fatal("close after a reply must close the client")
 	}
 }
 

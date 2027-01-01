@@ -532,7 +532,7 @@ func newWSSClientDialer(peer ServerPeer, tc TunnelConfig, timeout time.Duration)
 		NetDialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			c, err := netDialer.DialContext(ctx, network, addr)
 			if err == nil {
-				enableKeepAlive(c)
+				enableCarrierKeepAlive(c)
 			}
 			return c, err
 		},
@@ -1031,7 +1031,7 @@ func handleWSSIncomingTraffic(
 	defer wsConn.Close()
 
 	if netConn := wsConn.UnderlyingConn(); netConn != nil {
-		enableKeepAlive(netConn)
+		enableCarrierKeepAlive(netConn)
 	}
 
 	markPeerConnectedInbound(effectivePeerID, remoteHost, tc.ID, tc.ListenPort, 1)
@@ -1281,7 +1281,7 @@ func forwardWSSTraffic(client net.Conn, peer ServerPeer, tc TunnelConfig, target
 	}
 
 	if netConn := wsConn.UnderlyingConn(); netConn != nil {
-		enableKeepAlive(netConn)
+		enableCarrierKeepAlive(netConn)
 	}
 
 	bridgeWSSAndTCP(wsConn, client, tc, nil)

@@ -501,6 +501,7 @@ func acceptTunnelServerLoop(ln net.Listener, peerID string, tc TunnelConfig) {
 		if err != nil {
 			return
 		}
+		enableCarrierKeepAlive(conn)
 		go handleIncomingTunnelConn(conn, peerID, tc)
 	}
 }
@@ -916,6 +917,22 @@ func applySyncResponseToPeer(peerID string, resp SyncResponse) {
 	}
 }
 
+// carrierDiscoveryOrder moves methods in a data-stall penalty (they pass
+// probes but carried no replies for real traffic) behind the others, so
+// discovery does not pick one as the active method while another answers.
+func carrierDiscoveryOrder(peerID string, order []int, tunnels []TunnelConfig) []int {
+	out := make([]int, 0, len(order))
+	var late []int
+	for _, idx := range order {
+		if carrierPenalized(peerID, tunnels[idx].ID) {
+			late = append(late, idx)
+			continue
+		}
+		out = append(out, idx)
+	}
+	return append(out, late...)
+}
+
 func sortedTunnelIndices(tunnels []TunnelConfig) []int {
 	order := make([]int, 0, len(tunnels))
 	for i := range tunnels {
@@ -1122,6 +1139,11 @@ func startDiscoveryLoop(peerID string) {
 
 	go func() {
 		failedRounds := 0 // consecutive discovery rounds in which no enabled method answered
+		// The first round of a master always probes: a CONNECTED status and
+		// active method read from config.json (or left from before the node
+		// restarted) prove nothing about the carrier now. Before v0.1.8 the
+		// master skipped discovery for a persisted CONNECTED peer.
+		firstRound := true
 		for {
 			select {
 			case <-stopCh:
@@ -1144,6 +1166,10 @@ func startDiscoveryLoop(peerID string) {
 			}
 
 			alreadyConnected := peer.Status == "CONNECTED" && peer.ActiveMethodID > 0
+			if firstRound && localRole == "master" {
+				alreadyConnected = false
+			}
+			firstRound = false
 			if !alreadyConnected {
 				peer.Status = "TESTING"
 				peer.NextRetryAt = ""
@@ -1154,7 +1180,7 @@ func startDiscoveryLoop(peerID string) {
 			stateMu.Unlock()
 
 			if !alreadyConnected {
-				order := sortedTunnelIndices(tunnelsSnapshot)
+				order := carrierDiscoveryOrder(peerID, sortedTunnelIndices(tunnelsSnapshot), tunnelsSnapshot)
 				results := make(map[int]MethodResult, 30)
 				var bestCandidate *TunnelConfig
 				var bestResult MethodResult
@@ -1292,8 +1318,30 @@ func startDiscoveryLoop(peerID string) {
 					continue
 				}
 
-				// Real traffic or the carrier monitor proved the active method
-				// alive recently: no extra probe (fewer handshakes on the wire).
+				// The active method carried requests but brought no replies back
+				// while another method answered (carryConnection): it is failing
+				// for real traffic even if a small probe still passes. (When every
+				// method is penalized there is nothing better to switch to.)
+				if localRole == "master" && carrierPenalized(peerID, curPeer.ActiveMethodID) &&
+					carrierHasUnpenalized(*curPeer, curPeer.ActiveMethodID) {
+					stateMu.Lock()
+					for i := range appCfg.Servers {
+						if appCfg.Servers[i].ID == peerID {
+							log.Printf("peer %s: active method %02d carries no data (stalled connections); looking for another enabled method",
+								shortPeerID(peerID), curPeer.ActiveMethodID)
+							appCfg.Servers[i].Status = "TESTING"
+							appCfg.Servers[i].ActiveMethodID = 0
+							appCfg.Servers[i].ActiveMethod = ""
+							break
+						}
+					}
+					stateMu.Unlock()
+					break
+				}
+
+				// Real data over the active method (a reply reached a client;
+				// opening a stream is not enough) or a carrier-monitor probe
+				// proved it alive recently: no extra probe (fewer handshakes).
 				if localRole == "master" && recentlyHealthy(peerID, curPeer.ActiveMethodID, recentOKSkipsLivenessFor) {
 					continue
 				}

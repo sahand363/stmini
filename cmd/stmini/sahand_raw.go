@@ -2050,7 +2050,15 @@ func pipeRawMuxStreamAndTCP(muxSt *rawMuxStream, tcpConn net.Conn, speedLimitMBp
 	go func() {
 		defer wg.Done()
 		buf := make([]byte, 32*1024)
-		_, _ = io.CopyBuffer(toMux, tcpConn, buf)
+		if _, err := io.CopyBuffer(toMux, tcpConn, buf); err != nil && !errors.Is(err, net.ErrClosed) {
+			// TCP side failed (reset, or an abandoned carrier attempt on the
+			// master): drop the stream instead of waiting for the far side
+			// (Close waits for in-flight segments, so it runs on its own).
+			muxSt.markRemoteEOF()
+			go func() { _ = muxSt.Close() }()
+			_ = tcpConn.Close()
+			return
+		}
 		_ = muxSt.CloseWrite()
 	}()
 
@@ -2700,13 +2708,27 @@ func forwardSahandRawTraffic(client net.Conn, peer ServerPeer, tc TunnelConfig, 
 	}
 	portNum, _ := strconv.Atoi(authorizedPort)
 
-	sess, err := getOrDialSahandRawSession(peer, tc, 5*time.Second)
-	if err != nil {
-		return
+	var st *rawMuxStream
+	for attempt := 0; attempt < 2; attempt++ {
+		sess, err := getOrDialSahandRawSession(peer, tc, 5*time.Second)
+		if err != nil {
+			return
+		}
+		st, err = sess.OpenStream(uint16(portNum), 5*time.Second)
+		if err == nil {
+			break
+		}
+		if strings.Contains(err.Error(), "rejected") || strings.Contains(err.Error(), "limit") {
+			return // the node answered (or the local limit): a new session will not help
+		}
+		// The pooled session did not get an answer to the stream open (node
+		// restarted, or the path dropped): it is dead, not just slow. Drop it
+		// so this and later connections dial a fresh one instead of waiting
+		// for its 90 s idle timeout.
+		_ = sess.Close()
+		st = nil
 	}
-
-	st, err := sess.OpenStream(uint16(portNum), 5*time.Second)
-	if err != nil {
+	if st == nil {
 		return
 	}
 	defer st.Close()

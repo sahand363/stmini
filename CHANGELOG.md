@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.1.8 (2027-01-02)
+
+- Fix: forwarded connections hung when the carrier in use stopped delivering data (for example after the node restarted, or when the Iran path swallowed one carrier's traffic while its probes still passed), and the master never moved to another method. Causes and fixes:
+  - A method was marked alive at the end of every forwarded connection that had read from the client, even when nothing ever came back. Hung connections that ended on the client's timeout kept the broken method "healthy", which also skipped the liveness check and the carrier monitor's probes. A method is now marked alive only when real data came back (the first reply byte reached the client).
+  - New: when a client sent data and no reply arrives within 8 s (`STMINI_FIRST_BYTE_TIMEOUT`, 2-60 s), or a carrier is not ready within 10 s, the method is marked failed and the connection moves to the next method. The bytes the client sent so far are replayed there, so the client does not notice. A pinned port (only one method) keeps waiting.
+  - New: a method that brought no reply while another method answered the same connection is kept out of Auto for 2 min, doubling on repeats up to 30 min. Probes do not lift this (small probes passed on the path that dropped real traffic). If it is the active method, the master looks for another one; a `pin_fallback` port starts on the other methods while its pin is penalized (a hard pin stays). The panel API reports the remaining time as `stalled_sec`.
+  - Carrier sockets between the servers use TCP keepalive (15 s idle, 3 probes 5 s apart) and, on Linux, TCP_USER_TIMEOUT 30 s, so a dead connection with unacknowledged data closes within about 30 s instead of about 15 min.
+  - When the client side of a Noise, SAHAND-RAW or QUIC stream fails, the carrier stream is now closed at once instead of waiting for the far side.
+  - SAHAND-RAW: a pooled session that gets no answer to a stream open is dropped and dialed again (it stayed in use until its 90 s idle timeout).
+  - REALITY: the pooled session is closed after 30-60 s without any frame (was 45-90 s).
+  - After a restart the master no longer trusts the CONNECTED status and active method saved in config.json; its first round always probes the methods.
+  - Discovery tries methods in a stall penalty last.
+
 ## v0.1.7 (2026-12-22)
 
 - Rose theme: neutral dark/light backgrounds (as in Sahand Tunnel) with a rose accent (#f0789a dark, #c23d66 light) instead of the violet-tinted theme, which was hard on the eyes. Status colours unchanged. Logo recoloured.

@@ -196,8 +196,10 @@ func realityServerConfig(peer ServerPeer, tc TunnelConfig) *reality.Config {
 func realitySmuxConfig() *smux.Config {
 	c := smux.DefaultConfig()
 	c.Version = 2
-	c.KeepAliveInterval = 15 * time.Second
-	c.KeepAliveTimeout = 45 * time.Second
+	// A pooled session whose peer vanished (node restarted, path dropped) is
+	// closed after 30-60 s without any frame; both sides ping every 10 s.
+	c.KeepAliveInterval = 10 * time.Second
+	c.KeepAliveTimeout = 30 * time.Second
 	c.MaxReceiveBuffer = 4 * 1024 * 1024
 	c.MaxStreamBuffer = 1024 * 1024
 	return c
@@ -332,7 +334,7 @@ func (s *realityServer) handleConn(c net.Conn) {
 		return
 	}
 	defer s.untrack(c)
-	enableKeepAlive(c)
+	enableCarrierKeepAlive(c)
 	remoteHost, _, _ := net.SplitHostPort(c.RemoteAddr().String())
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -572,7 +574,7 @@ func realityDialConn(ctx context.Context, p ServerPeer, tc TunnelConfig) (net.Co
 	if err != nil {
 		return nil, err
 	}
-	enableKeepAlive(raw)
+	enableCarrierKeepAlive(raw)
 	hctx, cancel := context.WithTimeout(ctx, realityHandshakeTO)
 	defer cancel()
 	conn, err := realityClientHandshake(hctx, raw, realityClientSNI(tc), keys.pub, keys.shortID)
